@@ -22,13 +22,13 @@ function tableDefinitions(source, pattern) {
       const ch = source[i];
       if (quote) {
         if (ch === quote && source[i - 1] !== "\\") quote = null;
-      } else if (ch === "'" || ch === '"' || ch === "`") {
+      } else if (ch === "'" || ch === '"' || ch === "\`") {
         quote = ch;
       } else if (ch === "(") depth++;
       else if (ch === ")") depth--;
       i++;
     }
-    assert.equal(depth, 0, `unclosed CREATE TABLE definition for ${name}`);
+    assert.equal(depth, 0, \`unclosed CREATE TABLE definition for \${name}\`);
     const body = source.slice(start, i - 1);
     const parts = [];
     let partStart = 0;
@@ -38,7 +38,7 @@ function tableDefinitions(source, pattern) {
       const ch = body[j];
       if (quote) {
         if (ch === quote && body[j - 1] !== "\\") quote = null;
-      } else if (ch === "'" || ch === '"' || ch === "`") quote = ch;
+      } else if (ch === "'" || ch === '"' || ch === "\`") quote = ch;
       else if (ch === "(") depth++;
       else if (ch === ")") depth--;
       else if (ch === "," && depth === 0) {
@@ -48,15 +48,15 @@ function tableDefinitions(source, pattern) {
     }
     parts.push(body.slice(partStart));
     const columns = parts.map((part) => part.trim()).filter(Boolean)
-      .filter((part) => !/^(PRIMARY|UNIQUE|CONSTRAINT|FOREIGN|CHECK)\\b/i.test(part))
-      .map((part) => part.match(/^(?:"([^"]+)"|(`[^`]+`)|(\\w+))/)?.slice(1).find(Boolean)?.toLowerCase());
+      .filter((part) => !/^(PRIMARY|UNIQUE|CONSTRAINT|FOREIGN|CHECK)\b/i.test(part))
+      .map((part) => part.match(/^(?:"([^"]+)"|(\`[^\`]+\`)|(\w+))/)?.slice(1).find(Boolean)?.toLowerCase());
     tables.set(name, columns.filter(Boolean));
   }
   return tables;
 }
 
-const sqliteTables = tableDefinitions(sqliteSources, /CREATE TABLE IF NOT EXISTS\\s+(\\w+)\\s*\\(/gi);
-const postgresTables = tableDefinitions(postgresSchema, /CREATE TABLE\\s+(\\w+)\\s*\\(/gi);
+const sqliteTables = tableDefinitions(sqliteSources, /CREATE TABLE IF NOT EXISTS\s+(\w+)\s*\(/gi);
+const postgresTables = tableDefinitions(postgresSchema, /CREATE TABLE\s+(\w+)\s*\(/gi);
 
 assert.ok(sqliteTables.size > 0, "SQLite schema inventory must not be empty");
 assert.ok(postgresTables.size > 0, "PostgreSQL schema inventory must not be empty");
@@ -71,8 +71,8 @@ for (const [table, sqliteColumns] of sqliteTables) {
   assert.deepEqual(
     postgresColumns,
     sqliteColumns,
-    `column mismatch for ${table}: SQLite [${sqliteColumns.join(", ")}], PostgreSQL [${postgresColumns.join(", ")}]`,
+    \`column mismatch for \${table}: SQLite [\${sqliteColumns.join(", ")}], PostgreSQL [\${postgresColumns.join(", ")}]\`,
   );
 }
 
-console.log(`Database schema parity passed: ${sqliteTables.size} tables and all columns.`);
+console.log(\`Database schema parity passed: \${sqliteTables.size} tables and all columns.\`);
