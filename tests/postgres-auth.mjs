@@ -4,7 +4,7 @@ import { createPostgresAuthService } from "../server/postgres-auth.ts";
 const account = { id: "account-1", username: "abhi", avatar: null, bio: null, privacy: "friends", xp: 0, settings: "{}", guest: 0, created: 1 };
 const guest = { ...account, id: "guest-1", username: "guest", guest: 1 };
 const loginRecord = { ...account, pass: "stored-hash", salt: "salt" };
-const calls: string[] = [];
+const calls = [];
 let createConflict = false;
 const store = {
   async getUserByToken(token) { calls.push(`token:${token ?? "-"}`); return token === "valid-token" ? account : undefined; },
