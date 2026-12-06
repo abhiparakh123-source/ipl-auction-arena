@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { db } from "./db";
 import { sampleShuffled, shufflePlayers } from "./shuffle";
-import { mergePlayerRows, type PlayerDataRow } from "./player-data";
+import { loadMergedPlayerRows, mergePlayerRows, type PlayerDataRow, type PlayerRowsRepository } from "./player-data";
 import type { PlayerSummary, RoomSettings, Role, IntlFormat } from "@shared/game";
 
 const dataDir = fs.existsSync(path.resolve(process.cwd(), "server/data")) ? path.resolve(process.cwd(), "server/data") : path.resolve(process.cwd(), "data");
@@ -66,6 +66,19 @@ export function rebuild() {
   const overrides = db.prepare("SELECT pid, data FROM player_overrides").all() as PlayerDataRow[];
   const customs = db.prepare("SELECT pid, data FROM custom_players").all() as PlayerDataRow[];
   PLAYERS = mergePlayerRows(BASE, overrides, customs);
+  SUMMARY = Object.values(PLAYERS).map(summarize);
+  SUMMARY_BY_ID = Object.fromEntries(SUMMARY.map((s) => [s.id, s]));
+}
+
+/**
+ * Async counterpart for durable repositories. Startup must await this before
+ * accepting requests when PostgreSQL becomes the active player-data store.
+ * The existing synchronous SQLite rebuild remains the runtime default until
+ * the wider route/WebSocket migration is complete.
+ */
+export async function rebuildFromRepository(repository: PlayerRowsRepository): Promise<void> {
+  const players = await loadMergedPlayerRows(BASE, repository);
+  PLAYERS = players;
   SUMMARY = Object.values(PLAYERS).map(summarize);
   SUMMARY_BY_ID = Object.fromEntries(SUMMARY.map((s) => [s.id, s]));
 }
