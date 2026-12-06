@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
-import { createPostgresAuthService, type PostgresAuthStore } from "../server/postgres-auth.ts";
+import { createPostgresAuthService } from "../server/postgres-auth.ts";
 
 const account = { id: "account-1", username: "abhi", avatar: null, bio: null, privacy: "friends", xp: 0, settings: "{}", guest: 0, created: 1 };
 const guest = { ...account, id: "guest-1", username: "guest", guest: 1 };
 const loginRecord = { ...account, pass: "stored-hash", salt: "salt" };
 const calls: string[] = [];
 let createConflict = false;
-const store: PostgresAuthStore = {
+const store = {
   async getUserByToken(token) { calls.push(`token:${token ?? "-"}`); return token === "valid-token" ? account : undefined; },
   async getUserByVisitor(visitor) { calls.push(`visitor:${visitor ?? "-"}`); return visitor === "visitor-1" ? guest : undefined; },
   async getLoginUser(username) { calls.push(`login:${username}`); return username.toLowerCase() === "abhi" ? loginRecord : undefined; },
