@@ -17,7 +17,6 @@ import type { UserRow } from "./db";
 import { createRoomPersistenceRepository, toRoomStorageRow, type RoomStorageState } from "./room-data";
 import { canModifyPlayerOwnedBy } from "./player-ownership";
 import { createPlayerRowsRepository } from "./player-data";
-import { toRoomStorageRow } from "./room-data";
 
 export type PostgresLoginUser = UserRow & { pass: string; salt: string };
 
