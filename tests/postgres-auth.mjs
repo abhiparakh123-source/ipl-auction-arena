@@ -83,6 +83,7 @@ const rollbackStore = {
 const rollbackAuth = createPostgresAuthService(rollbackStore);
 await assert.rejects(() => rollbackAuth.createSession("account-1", "visitor-1"), /visitor write failed/);
 assert.equal(calls.at(-1), "delete-token:new-token");
+calls.splice(0);
 
 // Logout clears both identities.
 await auth.endSession("new-token", "visitor-1");
