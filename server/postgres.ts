@@ -14,7 +14,7 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import crypto from "node:crypto";
 import type { UserRow } from "./db";
-import { createRoomPersistenceRepository, toRoomStorageRow, type RoomStorageState } from "./room-data";
+import { createRoomPersistenceRepository, restoreRoomStorageRows, toRoomStorageRow, type RoomStorageState } from "./room-data";
 import { canModifyPlayerOwnedBy } from "./player-ownership";
 import { createPlayerRowsRepository } from "./player-data";
 
@@ -328,6 +328,15 @@ export async function savePostgresRoom(state: RoomStorageState, updated = Date.n
   const row = toRoomStorageRow(state, updated);
   const { error } = await getClient().from("rooms").upsert(row, { onConflict: "code" });
   fail("room save", error);
+}
+
+/** Load and validate durable room snapshots before the room engine restores timers. */
+export async function restorePostgresRoomStates(): Promise<{
+  rooms: RoomStorageState[];
+  errors: { code: string; message: string }[];
+}> {
+  const rows = await getPostgresActiveRooms();
+  return restoreRoomStorageRows<RoomStorageState>(rows);
 }
 
 /** Idempotently persist a room membership when a user joins. */
