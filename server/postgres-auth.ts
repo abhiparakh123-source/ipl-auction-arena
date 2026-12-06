@@ -44,11 +44,11 @@ const defaultStore: PostgresAuthStore = {
   deleteVisitor: deletePostgresVisitor,
 };
 
+import crypto from "node:crypto";
+
 function newUserId(): string {
   return crypto.randomUUID().replace(/-/g, "").slice(0, 24);
 }
-
-import crypto from "node:crypto";
 
 export function createPostgresAuthService(store: PostgresAuthStore = defaultStore) {
   async function createSession(userId: string, visitor?: string): Promise<string> {
