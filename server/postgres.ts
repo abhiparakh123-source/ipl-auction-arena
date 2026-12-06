@@ -217,8 +217,11 @@ export interface PostgresOwnedPlayerRow {
 }
 
 async function getOwnedPlayerRow(table: "player_overrides" | "custom_players", pid: string): Promise<PostgresOwnedPlayerRow | undefined> {
+  const columns = table === "player_overrides"
+    ? "pid,data,by,updated"
+    : "pid,data,by,created";
   const { data, error } = await getClient().from(table)
-    .select("pid,data,by,updated,created").eq("pid", pid).maybeSingle();
+    .select(columns).eq("pid", pid).maybeSingle();
   fail(`${table} lookup`, error);
   return (data || undefined) as PostgresOwnedPlayerRow | undefined;
 }
