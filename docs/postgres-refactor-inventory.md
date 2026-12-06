@@ -54,3 +54,5 @@ Do not merge or deploy until CI verifies all of the following against PostgreSQL
 - `server/postgres.ts` now exposes `postgresRoomRepository` with room-code existence checks, active-room reads, full-state upserts, and idempotent membership writes. It also exposes a game-record insert operation for tournament history.
 - `tests/room-data.mjs` covers room metadata serialization, non-mutating saves, recovery/offline semantics, malformed-row isolation, private/public metadata, and the async repository contract.
 - These are tested migration seams only. `auction.ts` and `tournament.ts` still use SQLite synchronously; do not enable the PostgreSQL repository in production until their callers, recovery startup, and transaction boundaries are converted.
+
+- `restorePostgresRoomStates()` now composes the PostgreSQL active-room query with the tested JSON validation/recovery helper and returns valid snapshots plus per-room errors. It remains an explicit entry point; startup does not call it until the auction engine recovery path is migrated.
