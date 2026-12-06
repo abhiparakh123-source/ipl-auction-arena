@@ -75,4 +75,31 @@ for (const [table, sqliteColumns] of sqliteTables) {
   );
 }
 
-console.log("Database schema parity passed: " + sqliteTables.size + " tables and all columns.");
+// Every application table is private to the server-side backend. Keep RLS on
+// every table and prevent accidental browser-role grants in future migrations.
+const rlsTables = new Set(
+  [...postgresSchema.matchAll(/ALTER TABLE (\\w+) ENABLE ROW LEVEL SECURITY\\s*;/gi)]
+    .map((match) => match[1].toLowerCase()),
+);
+assert.deepEqual(
+  [...rlsTables].sort(),
+  [...postgresTables.keys()].sort(),
+  "every PostgreSQL application table must have row-level security enabled",
+);
+assert.doesNotMatch(
+  postgresSchema,
+  /GRANT\\s+[^;]+\\s+TO\\s+(?:anon|authenticated)\\b/i,
+  "the browser-facing Supabase roles must not receive direct table privileges",
+);
+assert.match(
+  postgresSchema,
+  /CREATE UNIQUE INDEX users_username_lower_uq ON users \\(lower\\(username\\)\\)/i,
+  "usernames must remain unique regardless of letter case",
+);
+assert.match(
+  postgresSchema,
+  /CREATE UNIQUE INDEX leagues_code_uq ON leagues\\(code\\) WHERE code IS NOT NULL/i,
+  "league invite codes must remain unique",
+);
+
+console.log("Database schema parity passed: " + sqliteTables.size + " tables, all columns, RLS, and private-role access.");
