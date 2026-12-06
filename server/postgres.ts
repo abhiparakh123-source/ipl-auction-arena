@@ -241,7 +241,7 @@ export async function savePostgresPlayerOverride(pid: string, data: string, acto
   }
   if (!canModifyPlayerOwnedBy(existing.by, actorId)) throw new PostgresPlayerOwnershipError();
   let query = getClient().from("player_overrides").update({ data, by: actorId, updated }).eq("pid", pid);
-  query = existing.by ? query.eq("by", actorId) : query.is("by", null);
+  query = existing.by !== null && existing.by !== undefined ? query.eq("by", existing.by) : query.is("by", null);
   const { data: saved, error } = await query.select("pid").maybeSingle();
   fail("player override update", error);
   if (!saved) throw new PostgresPlayerOwnershipError();
@@ -253,7 +253,7 @@ export async function deletePostgresPlayerOverride(pid: string, actorId: string)
   if (!existing) return false;
   if (existing.by && existing.by !== actorId) throw new PostgresPlayerOwnershipError();
   let query = getClient().from("player_overrides").delete().eq("pid", pid);
-  query = existing.by ? query.eq("by", actorId) : query.is("by", null);
+  query = existing.by !== null && existing.by !== undefined ? query.eq("by", existing.by) : query.is("by", null);
   const { data, error } = await query.select("pid").maybeSingle();
   fail("player override deletion", error);
   if (!data) throw new PostgresPlayerOwnershipError();
@@ -276,7 +276,7 @@ export async function deletePostgresCustomPlayer(pid: string, actorId: string): 
   if (!existing) return false;
   if (existing.by && existing.by !== actorId) throw new PostgresPlayerOwnershipError();
   let query = getClient().from("custom_players").delete().eq("pid", pid);
-  query = existing.by ? query.eq("by", actorId) : query.is("by", null);
+  query = existing.by !== null && existing.by !== undefined ? query.eq("by", existing.by) : query.is("by", null);
   const { data, error } = await query.select("pid").maybeSingle();
   fail("custom player deletion", error);
   if (!data) throw new PostgresPlayerOwnershipError();
