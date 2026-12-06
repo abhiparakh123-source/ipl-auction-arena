@@ -17,6 +17,7 @@ import {
   type PostgresLoginUser,
 } from "./postgres";
 import type { UserRow } from "./db";
+import type { IdentityResolver } from "./ws-auth";
 
 export interface PostgresAuthStore {
   getUserByToken(token: string | undefined): Promise<UserRow | undefined>;
@@ -48,6 +49,13 @@ import crypto from "node:crypto";
 
 function newUserId(): string {
   return crypto.randomUUID().replace(/-/g, "").slice(0, 24);
+}
+
+/** Adapt the durable auth service to the HTTP/WebSocket identity resolver contract. */
+export function createPostgresIdentityResolver(
+  service: Pick<ReturnType<typeof createPostgresAuthService>, "resolveIdentity"> = createPostgresAuthService(),
+): IdentityResolver {
+  return (token, visitor) => service.resolveIdentity(token, visitor);
 }
 
 export function createPostgresAuthService(store: PostgresAuthStore = defaultStore) {
