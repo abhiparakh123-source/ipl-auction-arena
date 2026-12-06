@@ -3,7 +3,7 @@ import { useRoom } from "./ctx";
 import { Panel, PlayerAvatar, RoleChip, Emblem } from "@/components/game";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Search, Shuffle, ArrowLeftRight, Trophy } from "lucide-react";
+import { Search, ArrowLeftRight, Trophy } from "lucide-react";
 
 export default function DraftStage() {
   const { st, act, myTeam, look } = useRoom();
