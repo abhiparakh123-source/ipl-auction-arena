@@ -185,7 +185,7 @@ export default function Lobby() {
           </div>
           <div className="mt-4 flex gap-2">
             {myTeam && !isHost && <Button variant={me?.ready ? "outline" : "default"} onClick={() => act("ready", { ready: !me?.ready })} data-testid="button-ready">{me?.ready ? "Not ready" : "I'm ready"}</Button>}
-            {isHost && <Button className="gold-glow bg-gradient-to-b from-amber-300 to-amber-500 text-black flex-1" onClick={() => act("start")} data-testid="button-start"><Play className="h-4 w-4 mr-2" />{st.universe === "real2026" ? "Load 2026 squads" : st.mode === "mega" && st.settings.rtm ? "Open retention window" : "Start auction"}</Button>}
+            {isHost && <Button className="gold-glow bg-gradient-to-b from-amber-300 to-amber-500 text-black flex-1" onClick={() => act("start")} data-testid="button-start"><Play className="h-4 w-4 mr-2" />{st.universe === "real2026" ? "Load 2026 squads" : st.mode === "snake" ? "Start snake draft" : st.mode === "mega" && st.settings.rtm ? "Open retention window" : "Start auction"}</Button>}
           </div>
           {!myTeam && <p className="mt-2 text-xs text-muted-foreground">You're spectating. Take an open franchise to bid.</p>}
         </Panel>
