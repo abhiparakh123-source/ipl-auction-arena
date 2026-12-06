@@ -60,7 +60,7 @@ function TopBar() {
 
 function RoomBody() {
   const { st, conn } = useRoom();
-  const isDraftMode = st.mode === "snake" || st.mode === "snake_reverse";
+  const isDraftMode = st.mode === "snake" || st.mode === "snake_reverse" || st.mode === "random_draft";
   const main = st.status === "lobby" ? "lobby" : st.status === "retention" ? "retention" : st.status === "draft" || (isDraftMode && st.status === "post") ? "draft" : st.status === "auction" ? "arena" : "season";
   const [tab, setTab] = useState(main);
   useEffect(() => { setTab(main); window.scrollTo({ top: 0 }); }, [main]);
