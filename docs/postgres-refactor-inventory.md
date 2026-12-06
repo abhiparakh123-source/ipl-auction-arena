@@ -47,3 +47,10 @@ The scan below counts source lines containing direct `db.prepare`, `db.exec`, or
 ## Verification gate
 
 Do not merge or deploy until CI verifies all of the following against PostgreSQL: fresh registration, login after server restart, token and visitor identity, profile updates, friends/invites, achievements/watchlist, room create/join/reconnect, auction save/recovery, tournament save/recovery, and concurrent writes. Existing SQLite data must be exported/imported and row-count checked separately; schema creation alone does not migrate user accounts.
+
+## Room persistence slice added
+
+- `server/room-data.ts` defines a database-independent room snapshot format, validates recovered JSON, marks all restored members offline, and isolates malformed rows so one bad room cannot block the rest.
+- `server/postgres.ts` now exposes `postgresRoomRepository` with room-code existence checks, active-room reads, full-state upserts, and idempotent membership writes. It also exposes a game-record insert operation for tournament history.
+- `tests/room-data.mjs` covers room metadata serialization, non-mutating saves, recovery/offline semantics, malformed-row isolation, private/public metadata, and the async repository contract.
+- These are tested migration seams only. `auction.ts` and `tournament.ts` still use SQLite synchronously; do not enable the PostgreSQL repository in production until their callers, recovery startup, and transaction boundaries are converted.
