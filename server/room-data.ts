@@ -46,10 +46,21 @@ export function restoreRoomStorageRows<T extends RoomStorageState>(
   for (const row of rows) {
     try {
       const state = JSON.parse(row.state) as T;
-      if (!state || typeof state !== "object" || state.code !== row.code || !Array.isArray(state.members)) {
+      if (
+        !state || typeof state !== "object" ||
+        typeof state.code !== "string" || state.code !== row.code ||
+        typeof state.name !== "string" || typeof state.hostId !== "string" ||
+        !state.settings || typeof state.settings !== "object" ||
+        !Array.isArray(state.members) || !Array.isArray((state as any).teams)
+      ) {
         throw new Error("Persisted room state failed validation");
       }
-      for (const member of state.members) member.online = false;
+      for (const member of state.members) {
+        if (!member || typeof member !== "object" || typeof (member as any).userId !== "string") {
+          throw new Error("Persisted room member failed validation");
+        }
+        member.online = false;
+      }
       rooms.push(state);
     } catch (error) {
       errors.push({ code: row.code, message: error instanceof Error ? error.message : "Invalid persisted room state" });
