@@ -15,7 +15,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import crypto from "node:crypto";
 import type { UserRow } from "./db";
 
-type DbUser = UserRow & { pass: string; salt: string };
+export type PostgresLoginUser = UserRow & { pass: string; salt: string };
 
 let client: SupabaseClient | undefined;
 
@@ -89,7 +89,7 @@ export async function upgradePostgresGuest(
 }
 
 /** Verify a stored scrypt hash without leaking timing information. */
-export function verifyPostgresPassword(password: string, user: Pick<DbUser, "pass" | "salt">): boolean {
+export function verifyPostgresPassword(password: string, user: Pick<PostgresLoginUser, "pass" | "salt">): boolean {
   // Stored hashes are exactly 32 bytes encoded as 64 hexadecimal characters.
   // Validate before deriving/comparing so corrupt rows fail closed.
   if (!password || !user.salt || !/^[a-f0-9]{64}$/i.test(user.pass)) return false;
@@ -127,14 +127,14 @@ export async function updatePostgresUserProfile(
   return (data || undefined) as UserRow | undefined;
 }
 
-export async function getPostgresLoginUser(username: string): Promise<DbUser | undefined> {
+export async function getPostgresLoginUser(username: string): Promise<PostgresLoginUser | undefined> {
   // The database has a unique index on lower(username); use ilike for the
   // same case-insensitive username semantics as the former SQLite column.
   const { data, error } = await getClient().from("users")
     .select("id,username,pass,salt,created,avatar,bio,privacy,xp,settings,guest")
     .ilike("username", username.replace(/[\\%_]/g, "\\$&")).eq("guest", 0).maybeSingle();
   fail("login lookup", error);
-  return (data || undefined) as DbUser | undefined;
+  return (data || undefined) as PostgresLoginUser | undefined;
 }
 
 export async function getPostgresUserByToken(token: string | undefined): Promise<UserRow | undefined> {
