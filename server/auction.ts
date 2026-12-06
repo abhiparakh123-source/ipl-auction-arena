@@ -11,7 +11,7 @@ import { purchaseBlock, fairValue, needs, slotKey, auctionGrade, bestXI, teamRat
 import { makeSeason, playNext, predictTournament, type Season } from "./tournament";
 import type { Lineup } from "./sim";
 
-export interface SquadItem { pid: string; price: number; how: "auction" | "rtm" | "retained" | "trade" | "fill" | "squad2026"; season: number; fee?: number }
+export interface SquadItem { pid: string; price: number; how: "auction" | "rtm" | "retained" | "trade" | "fill" | "squad2026" | "draft"; season: number; fee?: number }
 export interface TeamLineup { xi: string[]; bowling: string[]; captain?: string; vice?: string; keeper?: string; impact?: { in: string; out: string } | null; bench?: string[]; alt?: string[][]; fielding?: Record<string, { x: number; y: number }> }
 export interface TeamState {
   id: string; name: string; short: string; primary: string; secondary: string; ownerId: string | null; ai: Personality | null;
@@ -30,11 +30,11 @@ export interface Sale { n: number; pid: string; team: string; price: number; fee
 export interface Trade { id: string; from: string; to: string; give: string[]; get: string[]; cash: number; status: "pending" | "accepted" | "rejected" | "cancelled"; ts: number; note?: string }
 export interface News { ts: number; text: string; kind: string; team?: string; pid?: string }
 export interface RoomState {
-  code: string; name: string; hostId: string; mode: ModeId; settings: RoomSettings; status: "lobby" | "retention" | "auction" | "post" | "season" | "complete";
+  code: string; name: string; hostId: string; mode: ModeId; settings: RoomSettings; status: "lobby" | "retention" | "draft" | "auction" | "post" | "season" | "complete";
   createdAt: number; teams: TeamState[]; members: Member[]; pool: PoolItem[]; lot: Lot | null; lotSeq: number; paused: boolean;
   sales: Sale[]; bidLog: { team: string; pid: string; amount: number; lot: number; ts: number }[]; news: News[]; chat: { userId: string; name: string; text: string; ts: number }[];
   round: number; seasonNo: number; season: Season | null; history: any[]; trades: Trade[]; universe: "auction" | "real2026"; ratingOverrides: Record<string, any>;
-  version: number; endedAt?: number; grades?: Record<string, any>; retentionMax?: number;
+  version: number; endedAt?: number; grades?: Record<string, any>; retentionMax?: number; draftOrder?: string[]; draftTurn?: number;
 }
 
 const rooms = new Map<string, Room>();
@@ -273,7 +273,7 @@ export class Room {
       members: s.members, teams, lot, pool, lotSeq: s.lotSeq, paused: s.paused, sales, bidLog: blind ? s.bidLog.filter((b) => b.team === myTeam).slice(-60) : s.bidLog.slice(-60),
       news: s.news.slice(0, 40), chat: s.chat.slice(-40), round: s.round, seasonNo: s.seasonNo, season: s.season, history: s.history, trades: s.trades.filter((t) => t.from === myTeam || t.to === myTeam || t.status !== "pending").slice(-40),
       universe: s.universe, ratingOverrides: s.ratingOverrides, me: { userId, teamId: myTeam, role: me?.role || "spectator", isHost: s.hostId === userId }, grades: s.grades || null, endedAt: s.endedAt || null,
-      blindHidden: blind, retentionMax: s.retentionMax ?? null,
+      blindHidden: blind, retentionMax: s.retentionMax ?? null, draftOrder: s.draftOrder || [], draftTurn: s.draftTurn || 0,
     };
   }
 
@@ -386,6 +386,7 @@ export class Room {
     // Respect each franchise AI selection; null explicitly means no AI.
     audit(s.code, userId, "start", { teams: s.teams.map((t) => [t.id, t.ownerId || "ai:" + t.ai]) });
     if (s.universe === "real2026") return this.startReal2026();
+    if (s.mode === "snake") return this.beginDraft();
     // legends: era-specific ratings
     if (s.mode === "legends" || (s.settings.format && s.settings.format !== "ipl")) {
       s.ratingOverrides = {};
@@ -512,6 +513,68 @@ export class Room {
     }
     audit(s.code, "system", "retention_done", s.teams.map((t) => [t.id, t.squad.map((x) => x.pid)]));
     this.beginAuction();
+  }
+
+  // ---------- snake draft ----------
+  beginDraft() {
+    const s = this.s;
+    const ownedIds = new Set(s.teams.flatMap((t) => t.squad.map((x) => x.pid)));
+    const pool = shufflePlayers(buildPool(s.settings).filter((p) => !ownedIds.has(p.pid)));
+    s.pool = pool.map((p) => ({ ...p, status: "pending" as const, round: 1 }));
+    const order: string[] = [];
+    for (let round = 0; round < s.settings.squadMax; round++) {
+      const ids = s.teams.map((t) => t.id);
+      if (round % 2 === 1) ids.reverse();
+      order.push(...ids);
+    }
+    s.draftOrder = order;
+    s.draftTurn = 0;
+    s.status = "draft";
+    s.lot = null;
+    this.news(`Snake Draft begins: ${s.pool.length} players available. Pick order reverses each round.`, "system");
+    audit(s.code, s.hostId, "draft_start", { teams: s.teams.length, rounds: s.settings.squadMax, pool: s.pool.length });
+    this.advanceDraft();
+    this.changed();
+  }
+
+  advanceDraft() {
+    const s = this.s;
+    while (s.status === "draft" && (s.draftTurn || 0) < (s.draftOrder || []).length) {
+      const teamId = s.draftOrder![s.draftTurn!];
+      const t = this.team(teamId);
+      if (!t || t.squad.length >= s.settings.squadMax) { s.draftTurn = (s.draftTurn || 0) + 1; continue; }
+      const pending = s.pool.filter((p) => p.status === "pending");
+      if (!pending.length) break;
+      // AI-controlled and unclaimed franchises are auto-picked to keep the room moving.
+      if (t.ownerId) return;
+      const chosen = pending.sort((x, y) => (this.look(y.pid)?.ratings.overall || 0) - (this.look(x.pid)?.ratings.overall || 0))[0];
+      chosen.status = "sold";
+      t.squad.push({ pid: chosen.pid, price: 0, how: "draft", season: s.seasonNo });
+      this.news(`${t.short} auto-picks ${this.look(chosen.pid)?.name || chosen.pid}.`, "draft", { team: t.id, pid: chosen.pid });
+      s.draftTurn = (s.draftTurn || 0) + 1;
+    }
+    if ((s.draftTurn || 0) >= (s.draftOrder || []).length || s.teams.every((t) => t.squad.length >= s.settings.squadMax) || !s.pool.some((p) => p.status === "pending")) {
+      s.status = "post";
+      this.news("Snake Draft complete. Squads are ready for the season.", "system");
+      audit(s.code, "system", "draft_complete", s.teams.map((t) => [t.id, t.squad.map((p) => p.pid)]));
+    }
+  }
+
+  on_pickPlayer(userId: string, m: any) {
+    const s = this.s;
+    if (s.status !== "draft") return { error: "The draft is not active" };
+    const teamId = s.draftOrder?.[s.draftTurn || 0];
+    const t = this.team(teamId);
+    if (!t || t.ownerId !== userId) return { error: "It is not your team's turn" };
+    if (t.squad.length >= s.settings.squadMax) return { error: "Your squad is full" };
+    const p = s.pool.find((x) => x.pid === m.pid && x.status === "pending");
+    if (!p) return { error: "That player is no longer available" };
+    p.status = "sold";
+    t.squad.push({ pid: p.pid, price: 0, how: "draft", season: s.seasonNo });
+    this.news(`${t.short} picks ${this.look(p.pid)?.name || p.pid}.`, "draft", { team: t.id, pid: p.pid });
+    s.draftTurn = (s.draftTurn || 0) + 1;
+    this.advanceDraft();
+    this.changed();
   }
 
   // ---------- auction ----------
