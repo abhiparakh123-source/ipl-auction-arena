@@ -60,22 +60,11 @@ let PLAYERS: Record<string, FullPlayer> = {};
 let SUMMARY: PlayerSummary[] = [];
 let SUMMARY_BY_ID: Record<string, PlayerSummary> = {};
 
-function deepMerge(a: any, b: any) {
-  const out = { ...a };
-  for (const k of Object.keys(b || {})) {
-    if (b[k] && typeof b[k] === "object" && !Array.isArray(b[k]) && a[k] && typeof a[k] === "object") out[k] = deepMerge(a[k], b[k]);
-    else out[k] = b[k];
-  }
-  return out;
-}
 
 export function rebuild() {
-  PLAYERS = {};
-  for (const id of Object.keys(BASE)) PLAYERS[id] = BASE[id];
-  const overrides = db.prepare("SELECT pid, data FROM player_overrides").all() as { pid: string; data: string }[];
-  const customs = db.prepare("SELECT pid, data FROM custom_players").all() as { pid: string; data: string }[];
-  for (const c of customs) PLAYERS[c.pid] = { ...JSON.parse(c.data), id: c.pid, custom: true };
-  for (const o of overrides) if (PLAYERS[o.pid]) PLAYERS[o.pid] = { ...deepMerge(PLAYERS[o.pid], JSON.parse(o.data)), edited: true };
+  const overrides = db.prepare("SELECT pid, data FROM player_overrides").all() as PlayerDataRow[];
+  const customs = db.prepare("SELECT pid, data FROM custom_players").all() as PlayerDataRow[];
+  PLAYERS = mergePlayerRows(BASE, overrides, customs);
   SUMMARY = Object.values(PLAYERS).map(summarize);
   SUMMARY_BY_ID = Object.fromEntries(SUMMARY.map((s) => [s.id, s]));
 }
