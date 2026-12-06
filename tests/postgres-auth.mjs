@@ -13,7 +13,7 @@ const store = {
   async createUser(input) {
     calls.push(`create-user:${input.username}`);
     if (createConflict) throw new Error("duplicate username");
-    return { ...account, id: input.id, username: input.username };
+    return { ...account, id: input.id, username: input.username, guest: input.guest ? 1 : 0 };
   },
   async upgradeGuest(id, username, _password) {
     calls.push(`upgrade:${id}:${username}`);
@@ -46,6 +46,16 @@ assert.equal(login?.token, "new-token");
 assert.equal(login?.user.id, "account-1");
 assert.equal("pass" in (login?.user || {}), false, "password hash is never returned");
 assert.deepEqual(calls.splice(0), ["login:Abhi", "verify:correct", "create-token:account-1", "remember:visitor-1:account-1"]);
+
+// Guest creation persists a server-side identity and visitor mapping.
+const createdGuest = await auth.createGuest("Owner4821", "visitor-guest");
+assert.equal(createdGuest?.user.username, "Owner4821");
+assert.equal(createdGuest?.user.guest, 1);
+assert.equal(createdGuest?.token, "new-token");
+const guestCreateCalls = calls.splice(0);
+assert.equal(guestCreateCalls[0], "create-user:Owner4821");
+assert.ok(guestCreateCalls[1].startsWith("create-token:"));
+assert.ok(guestCreateCalls[2].startsWith("remember:visitor-guest:"));
 
 // Register a new account, or upgrade an existing guest without changing its ID.
 const registered = await auth.register("new-user", "secret", "visitor-2");
