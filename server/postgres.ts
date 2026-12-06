@@ -1,0 +1,104 @@
+/**
+ * Server-only PostgreSQL identity repository.
+ *
+ * This is the first isolated slice of the SQLite -> Supabase migration.
+ * It is intentionally not wired into HTTP/WebSocket handlers yet: callers
+ * must be converted to async together before this repository becomes active.
+ *
+ * Required private server environment:
+ *   SUPABASE_URL
+ *   SUPABASE_SERVICE_ROLE_KEY
+ *
+ * Never import this module from client code or expose either value to a browser.
+ */
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import crypto from "node:crypto";
+import type { UserRow } from "./db";
+
+type DbUser = UserRow & { pass: string; salt: string };
+
+let client: SupabaseClient | undefined;
+
+function getClient(): SupabaseClient {
+  if (client) return client;
+  const url = process.env.SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !key) {
+    throw new Error("Supabase persistence is not configured: set private SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY environment variables.");
+  }
+  client = createClient(url, key, {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+  });
+  return client;
+}
+
+function fail(operation: string, error: { message: string; code?: string } | null) {
+  if (error) throw new Error(`Supabase ${operation} failed (${error.code || "unknown"}): ${error.message}`);
+}
+
+export async function getPostgresUser(id: string): Promise<UserRow | undefined> {
+  const { data, error } = await getClient().from("users")
+    .select("id,username,avatar,bio,privacy,xp,settings,guest,created")
+    .eq("id", id).maybeSingle();
+  fail("user lookup", error);
+  return (data || undefined) as UserRow | undefined;
+}
+
+export async function getPostgresLoginUser(username: string): Promise<DbUser | undefined> {
+  // The database has a unique index on lower(username); use ilike for the
+  // same case-insensitive username semantics as the former SQLite column.
+  const { data, error } = await getClient().from("users")
+    .select("id,username,pass,salt,created,avatar,bio,privacy,xp,settings,guest")
+    .ilike("username", username).eq("guest", 0).maybeSingle();
+  fail("login lookup", error);
+  return (data || undefined) as DbUser | undefined;
+}
+
+export async function getPostgresUserByToken(token: string | undefined): Promise<UserRow | undefined> {
+  if (!token) return undefined;
+  const { data, error } = await getClient().from("tokens")
+    .select("user_id").eq("token", token).maybeSingle();
+  fail("token lookup", error);
+  return data ? getPostgresUser(data.user_id) : undefined;
+}
+
+export async function getPostgresUserByVisitor(visitor: string | undefined): Promise<UserRow | undefined> {
+  if (!visitor) return undefined;
+  const { data, error } = await getClient().from("visitors")
+    .select("user_id").eq("visitor", visitor).maybeSingle();
+  fail("visitor lookup", error);
+  return data ? getPostgresUser(data.user_id) : undefined;
+}
+
+export async function createPostgresToken(userId: string): Promise<string> {
+  const token = crypto.randomBytes(24).toString("base64url");
+  const { error } = await getClient().from("tokens")
+    .insert({ token, user_id: userId, created: Date.now() });
+  fail("token creation", error);
+  return token;
+}
+
+export async function rememberPostgresVisitor(visitor: string | undefined, userId: string): Promise<void> {
+  if (!visitor) return;
+  const { error } = await getClient().from("visitors")
+    .upsert({ visitor, user_id: userId }, { onConflict: "visitor" });
+  fail("visitor persistence", error);
+}
+
+export async function deletePostgresToken(token: string | undefined): Promise<void> {
+  if (!token) return;
+  const { error } = await getClient().from("tokens").delete().eq("token", token);
+  fail("token deletion", error);
+}
+
+export async function deletePostgresVisitor(visitor: string | undefined): Promise<void> {
+  if (!visitor) return;
+  const { error } = await getClient().from("visitors").delete().eq("visitor", visitor);
+  fail("visitor deletion", error);
+}
+
+/** Explicitly used by integration tests to verify connectivity before startup. */
+export async function verifyPostgresReady(): Promise<void> {
+  const { error } = await getClient().from("users").select("id", { head: true, count: "exact" }).limit(1);
+  fail("readiness check", error);
+}
