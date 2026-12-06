@@ -212,7 +212,10 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
           // matched an existing real player: only allow editable fields as override, never stats
           const patch = validateEdit({ ...r, name: undefined, capped: r.capped != null ? bool(r.capped) : undefined, overseas: r.overseas != null ? bool(r.overseas) : undefined, basePrice: r.basePrice ? Number(r.basePrice) : undefined });
           if (Object.keys(patch).length) {
-            const prev = db.prepare("SELECT data FROM player_overrides WHERE pid=?").get(dup.id) as any;
+            const prev = db.prepare("SELECT data, by FROM player_overrides WHERE pid=?").get(dup.id) as any;
+            if (!canModifyPlayerOwnedBy(prev?.by, u.id)) {
+              throw new Error(`cannot update ${dup.name}: its existing edits belong to another user`);
+            }
             db.prepare("INSERT OR REPLACE INTO player_overrides (pid, data, updated, by) VALUES (?,?,?,?)").run(dup.id, JSON.stringify({ ...(prev ? JSON.parse(prev.data) : {}), ...patch }), Date.now(), u.id);
             report.updated++;
           } else report.duplicates.push(`${name} (matches ${dup.name})`);
