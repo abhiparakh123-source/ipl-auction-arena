@@ -25,7 +25,7 @@ export default function DraftStage() {
   return (
     <div className="space-y-4">
       <div className="grid md:grid-cols-[1fr_auto] gap-4">
-        <Panel title={st.mode === "snake_reverse" ? "Reverse Snake Draft" : "Snake Draft"} kind="live" right={<span className="text-xs text-muted-foreground">Round {round} · Pick {pickNo}</span>}>
+        <Panel title={st.mode === "snake_reverse" ? "Reverse Snake Draft" : st.mode === "random_draft" ? "Random Order Draft" : "Snake Draft"} kind="live" right={<span className="text-xs text-muted-foreground">Round {round} · Pick {pickNo}</span>}>
           {st.status === "post" ? (
             <div className="flex items-center gap-3 text-emerald-300"><Trophy className="h-6 w-6" /><div><div className="font-semibold">Draft complete</div><div className="text-xs text-muted-foreground">All picks are saved. Your squads are ready.</div></div></div>
           ) : (
