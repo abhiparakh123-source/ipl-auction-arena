@@ -16,6 +16,7 @@ import crypto from "node:crypto";
 import type { UserRow } from "./db";
 import { createRoomPersistenceRepository, restoreRoomStorageRows, toRoomStorageRow, type RoomStorageState } from "./room-data";
 import { createTournamentMatchRepository } from "./tournament-data";
+import { createTournamentGameRecordRepository, type TournamentGameRecord } from "./tournament-records";
 import { canModifyPlayerOwnedBy } from "./player-ownership";
 import { createPlayerRowsRepository } from "./player-data";
 
@@ -402,5 +403,13 @@ async function getPostgresTournamentMatch(code: string, season: number, n: numbe
 export const postgresTournamentMatchRepository = createTournamentMatchRepository({
   save: savePostgresTournamentMatch,
   get: getPostgresTournamentMatch,
+});
+
+/** Batch writer for season records; tournament runtime remains on SQLite until async cutover. */
+export const postgresTournamentGameRecordRepository = createTournamentGameRecordRepository({
+  append: async (records: TournamentGameRecord[]) => {
+    const { error } = await getClient().from("game_records").insert(records);
+    fail("tournament game-record batch insert", error);
+  },
 });
 
