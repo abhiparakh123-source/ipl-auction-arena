@@ -12,3 +12,9 @@ export function shufflePlayers<T>(items: readonly T[]): T[] {
   }
   return shuffled;
 }
+
+/** Randomly sample without replacement while preserving the sampled order. */
+export function sampleShuffled<T>(items: readonly T[], count: number): T[] {
+  const size = Math.max(0, Math.floor(Number.isFinite(count) ? count : 0));
+  return shufflePlayers(items).slice(0, size);
+}
