@@ -292,3 +292,81 @@ export async function verifyPostgresReady(): Promise<void> {
 
 /** PostgreSQL adapter for the shared asynchronous player-data loader. */
 export const postgresPlayerRowsRepository = createPlayerRowsRepository(getPostgresPlayerRows);
+
+
+export interface PostgresRoomRow {
+  code: string;
+  state: string;
+  updated: number | null;
+  host_id: string | null;
+  mode: string | null;
+  public: number | null;
+  status: string | null;
+  name: string | null;
+}
+
+/** Check room-code uniqueness in the durable store before creating a room. */
+export async function postgresRoomExists(code: string): Promise<boolean> {
+  const { data, error } = await getClient().from("rooms")
+    .select("code").eq("code", code).maybeSingle();
+  fail("room existence lookup", error);
+  return !!data;
+}
+
+/** Load all recoverable rooms; callers restore timers and offline member state. */
+export async function getPostgresActiveRooms(): Promise<PostgresRoomRow[]> {
+  const { data, error } = await getClient().from("rooms")
+    .select("code,state,updated,host_id,mode,public,status,name")
+    .neq("status", "archived");
+  fail("active room lookup", error);
+  return (data || []) as PostgresRoomRow[];
+}
+
+/** Persist the complete authoritative room snapshot and its searchable metadata atomically. */
+export async function savePostgresRoom(state: RoomState, updated = Date.now()): Promise<void> {
+  const row = {
+    code: state.code,
+    state: JSON.stringify(state),
+    updated,
+    host_id: state.hostId,
+    mode: state.mode,
+    public: state.settings.isPublic ? 1 : 0,
+    status: state.status,
+    name: state.name,
+  };
+  const { error } = await getClient().from("rooms").upsert(row, { onConflict: "code" });
+  fail("room save", error);
+}
+
+/** Idempotently persist a room membership when a user joins. */
+export async function addPostgresRoomMember(code: string, userId: string): Promise<void> {
+  const { error } = await getClient().from("room_members")
+    .upsert({ code, user_id: userId }, { onConflict: "code,user_id", ignoreDuplicates: true });
+  fail("room membership save", error);
+}
+
+/** Store a durable tournament or season record. */
+export async function addPostgresGameRecord(record: {
+  code: string;
+  season: number;
+  kind: string;
+  value: number;
+  pid?: string | null;
+  team?: string | null;
+  owner?: string | null;
+  label?: string | null;
+  ts?: number;
+}): Promise<void> {
+  const { error } = await getClient().from("game_records").insert({
+    code: record.code,
+    season: record.season,
+    kind: record.kind,
+    value: record.value,
+    pid: record.pid ?? null,
+    team: record.team ?? null,
+    owner: record.owner ?? null,
+    label: record.label ?? null,
+    ts: record.ts ?? Date.now(),
+  });
+  fail("game record insert", error);
+}
