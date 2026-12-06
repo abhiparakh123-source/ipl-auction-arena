@@ -16,6 +16,13 @@ The scan below counts source lines containing direct `db.prepare`, `db.exec`, or
 | `server/ws.ts` | 53 | 1 | WebSocket visitor identity lookup |
 | `server/index.ts` | 123 | 0 | Server startup; must await database readiness before routes/room recovery |
  
+## First code slice added
+
+- `server/postgres.ts` now contains a server-only Supabase client and asynchronous repository functions for user lookup, login lookup, token creation/deletion, visitor lookup/upsert/deletion, and a readiness probe.
+- The client is lazy-created and reads only private `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` environment variables. It is not imported by client code.
+- This adapter is deliberately **not wired into routes or WebSockets yet**. The running app still uses SQLite until every affected caller is converted and the PostgreSQL integration suite passes.
+- Username login lookup escapes SQL pattern wildcard characters so usernames containing underscores are matched literally.
+
 ## Refactor constraints
 
 1. **The change is cross-cutting.** The largest concentration is `routes.ts`, but replacing the driver in `db.ts` alone would leave synchronous calls in every other module.
