@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mergePlayerRows } from "../server/player-data.ts";
+import { loadMergedPlayerRows, mergePlayerRows } from "../server/player-data.ts";
 
 const base = {
   base1: { id: "base1", name: "Base Player", ratings: { bat: 70, bowl: 20 }, tags: ["base"] },
@@ -23,5 +23,25 @@ assert.equal(result.custom1.edited, true);
 assert.equal(result.missing, undefined);
 assert.equal(base.base1.name, "Base Player", "base data remains unchanged");
 assert.deepEqual(base.base1.ratings, { bat: 70, bowl: 20 });
+
+
+
+// The async repository boundary must await storage and preserve the same merge semantics.
+let repositoryCalled = false;
+const asyncResult = await loadMergedPlayerRows(base, {
+  async loadPlayerRows() {
+    repositoryCalled = true;
+    await Promise.resolve();
+    return {
+      overrides: [{ pid: "base2", data: JSON.stringify({ ratings: { bowl: 65 } }) }],
+      customs: [{ pid: "custom2", data: JSON.stringify({ name: "Async Custom" }) }],
+    };
+  },
+});
+assert.equal(repositoryCalled, true);
+assert.deepEqual(asyncResult.base2.ratings, { bat: 40, bowl: 65 });
+assert.equal(asyncResult.custom2.name, "Async Custom");
+assert.equal(asyncResult.custom2.custom, true);
+assert.equal(base.base2.ratings.bowl, undefined, "async loader does not mutate base data");
 
 console.log("Player data overlay tests passed.");
