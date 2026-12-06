@@ -1,7 +1,7 @@
 // Authoritative multiplayer room engine. All bids, purses, ownership, timers, results live here.
 import type { WebSocket } from "ws";
-import crypto from "node:crypto";
 import { db, audit, uid, getUser, grantAchievement, addXp } from "./db";
+import { shufflePlayers } from "./shuffle";
 import { buildPool, getSummary, getPlayer, mini2026Retained, MINI_2026_PURSE, eraRating, allSummaries, intlOverride } from "./data";
 import {
   FRANCHISES, FRANCHISE_BY_ID, MODE_BY_ID, defaultSettings, nextBid, round2, fmtCr, AI_PERSONALITIES, ageOn,
@@ -39,16 +39,6 @@ export interface RoomState {
 
 const rooms = new Map<string, Room>();
 
-// Cryptographically unbiased Fisher-Yates shuffle: every new room gets a fresh
-// player order, while preserving the complete pool (no duplicates or omissions).
-function shufflePlayers<T>(items: T[]): T[] {
-  const shuffled = [...items];
-  for (let i = shuffled.length - 1; i > 0; i--) {
-    const j = crypto.randomInt(i + 1);
-    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
-  }
-  return shuffled;
-}
 export const getRoom = (code: string) => rooms.get(code.toUpperCase());
 
 function clamp(n: any, a: number, b: number, d: number) { const x = Number(n); return isNaN(x) ? d : Math.max(a, Math.min(b, x)); }
