@@ -3,6 +3,7 @@ import { db } from "./db";
 import { simulateMatch, stripCommentary, type Lineup, type MatchResult } from "./sim";
 import { getSummary } from "./data";
 import { ageOn, FRANCHISE_BY_ID, FORMATS, type Pitch, type Format } from "@shared/game";
+import { buildTournamentGameRecords } from "./tournament-records";
 
 db.exec(`CREATE TABLE IF NOT EXISTS matches (code TEXT NOT NULL, season INTEGER NOT NULL, n INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY(code, season, n));
 CREATE TABLE IF NOT EXISTS game_records (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT, season INTEGER, kind TEXT, value REAL, pid TEXT, team TEXT, owner TEXT, label TEXT, ts INTEGER);`);
@@ -159,14 +160,15 @@ export function getMatch(code: string, season: number, n: number) {
 }
 
 function records(code: string, season: number, m: MatchResult, fmt: Format = "ipl") {
-  const ins = db.prepare("INSERT INTO game_records (code, season, kind, value, pid, team, label, ts) VALUES (?,?,?,?,?,?,?,?)");
-  const now = Date.now();
-  const T = fmt === "test" ? { tot: 550, inn: 180, w: 6 } : fmt === "odi" ? { tot: 350, inn: 130, w: 5 } : { tot: 220, inn: 90, w: 4 };
-  for (const inn of m.innings) {
-    if (inn.runs >= T.tot) ins.run(code, season, "team_total", inn.runs, null, inn.team, `${inn.team} ${inn.runs}/${inn.wkts}`, now);
-    for (const b of inn.batting) if (b.runs >= T.inn) ins.run(code, season, "innings", b.runs, b.pid, inn.team, `${b.runs}${b.out === "not out" ? "*" : ""} (${b.balls})`, now);
-    for (const w of inn.bowling) if (w.wkts >= T.w) ins.run(code, season, "bowling", w.wkts * 1000 - w.runs, w.pid, inn.bowlingTeam, `${w.wkts}/${w.runs}`, now);
-  }
+  const rows = buildTournamentGameRecords(code, season, m, fmt, Date.now());
+  if (!rows.length) return;
+  const insert = db.prepare("INSERT INTO game_records (code, season, kind, value, pid, team, owner, label, ts) VALUES (?,?,?,?,?,?,?,?,?)");
+  const saveMany = db.transaction((items: typeof rows) => {
+    for (const row of items) {
+      insert.run(row.code, row.season, row.kind, row.value, row.pid, row.team, row.owner, row.label, row.ts);
+    }
+  });
+  saveMany(rows);
 }
 
 export function hash(s: string) {
