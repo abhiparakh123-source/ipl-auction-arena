@@ -20,7 +20,7 @@ Affected modules include:
 - `server/postgres.ts` is an isolated, server-only identity repository. It currently supports user lookup/creation, guest upgrade, token and visitor persistence, and a readiness check.
 - These helpers are **not yet wired into HTTP routes or WebSocket authentication**.
 - The rest of the application still reads and writes SQLite. No existing SQLite records have been migrated.
-- CI for commit `f8b7d11cde172ee19dc62c90a9bb8b615b9ca486` completed successfully for the TypeScript check and production build. This does not constitute a PostgreSQL integration test.
+- CI for commit `de79bc915c466358ba9008221338b67e30d713f3` completed successfully for the TypeScript check and production build. This does not constitute a PostgreSQL integration test.
 
 ## Connection configuration — do not mix connection models
 
