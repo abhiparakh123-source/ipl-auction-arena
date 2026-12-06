@@ -24,6 +24,10 @@ const store = {
   async rememberVisitor(visitor, userId) { calls.push(`remember:${visitor ?? "-"}:${userId}`); },
   async deleteToken(token) { calls.push(`delete-token:${token ?? "-"}`); },
   async deleteVisitor(visitor) { calls.push(`delete-visitor:${visitor ?? "-"}`); },
+  async updateUserProfile(id, patch) {
+    calls.push(`profile:${id}`);
+    return id === account.id ? { ...account, ...patch } : undefined;
+  },
 };
 
 const auth = createPostgresAuthService(store);
@@ -85,6 +89,20 @@ assert.deepEqual(calls.splice(0), [
   "create-token:guest-1",
   "remember:visitor-1:guest-1",
 ]);
+
+// Profile changes are routed through the durable account store.
+const updatedProfile = await auth.updateProfile(account.id, {
+  bio: "Auction strategist",
+  avatar: "avatar.png",
+  privacy: "private",
+  settings: JSON.stringify({ theme: "dark" }),
+});
+assert.equal(updatedProfile?.bio, "Auction strategist");
+assert.equal(updatedProfile?.privacy, "private");
+assert.equal(updatedProfile?.settings, JSON.stringify({ theme: "dark" }));
+assert.deepEqual(calls.splice(0), [`profile:${account.id}`]);
+assert.equal(await auth.updateProfile("missing-user", { bio: "ignored" }), undefined);
+assert.deepEqual(calls.splice(0), ["profile:missing-user"]);
 
 // A failed visitor persistence rolls back the just-created token.
 const rollbackStore = {
