@@ -23,3 +23,25 @@ export function mergePlayerRows<T extends Record<string, any>>(
   }
   return players;
 }
+
+
+/** Async persistence boundary shared by SQLite and PostgreSQL player-row adapters. */
+export interface PlayerRowsRepository {
+  loadPlayerRows(): Promise<{
+    overrides: readonly PlayerDataRow[];
+    customs: readonly PlayerDataRow[];
+  }>;
+}
+
+/**
+ * Load persisted overlays through an injected repository, then apply the same
+ * pure merge rules used by both database implementations. This keeps storage
+ * I/O out of the player transformation and makes the async boundary testable.
+ */
+export async function loadMergedPlayerRows<T extends Record<string, any>>(
+  base: Record<string, T>,
+  repository: PlayerRowsRepository,
+): Promise<Record<string, T>> {
+  const { overrides, customs } = await repository.loadPlayerRows();
+  return mergePlayerRows(base, overrides, customs);
+}
