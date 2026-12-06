@@ -3,11 +3,24 @@ import { createPostgresAuthService, type PostgresAuthStore } from "../server/pos
 
 const account = { id: "account-1", username: "abhi", avatar: null, bio: null, privacy: "friends", xp: 0, settings: "{}", guest: 0, created: 1 };
 const guest = { ...account, id: "guest-1", username: "guest", guest: 1 };
+const loginRecord = { ...account, pass: "stored-hash", salt: "salt" };
 const calls: string[] = [];
+let createConflict = false;
 const store: PostgresAuthStore = {
   async getUserByToken(token) { calls.push(`token:${token ?? "-"}`); return token === "valid-token" ? account : undefined; },
   async getUserByVisitor(visitor) { calls.push(`visitor:${visitor ?? "-"}`); return visitor === "visitor-1" ? guest : undefined; },
-  async createToken(userId) { calls.push(`create:${userId}`); return "new-token"; },
+  async getLoginUser(username) { calls.push(`login:${username}`); return username.toLowerCase() === "abhi" ? loginRecord : undefined; },
+  async createUser(input) {
+    calls.push(`create-user:${input.username}`);
+    if (createConflict) throw new Error("duplicate username");
+    return { ...account, id: input.id, username: input.username };
+  },
+  async upgradeGuest(id, username, _password) {
+    calls.push(`upgrade:${id}:${username}`);
+    return id === guest.id ? { ...guest, username, guest: 0 } : undefined;
+  },
+  verifyPassword(password, user) { calls.push(`verify:${password}`); return password === "correct" && user.pass === loginRecord.pass; },
+  async createToken(userId) { calls.push(`create-token:${userId}`); return "new-token"; },
   async rememberVisitor(visitor, userId) { calls.push(`remember:${visitor ?? "-"}:${userId}`); },
   async deleteToken(token) { calls.push(`delete-token:${token ?? "-"}`); },
   async deleteVisitor(visitor) { calls.push(`delete-visitor:${visitor ?? "-"}`); },
@@ -15,18 +28,53 @@ const store: PostgresAuthStore = {
 
 const auth = createPostgresAuthService(store);
 
-assert.equal((await auth.resolveIdentity("valid-token", "visitor-1"))?.id, "account-1", "valid token takes precedence");
+// Identity resolution: bearer token first, visitor identity as fallback.
+assert.equal((await auth.resolveIdentity("valid-token", "visitor-1"))?.id, "account-1");
 assert.deepEqual(calls.splice(0), ["token:valid-token"]);
-
-assert.equal((await auth.resolveIdentity("expired-token", "visitor-1"))?.id, "guest-1", "visitor is fallback when token is invalid");
+assert.equal((await auth.resolveIdentity("expired-token", "visitor-1"))?.id, "guest-1");
 assert.deepEqual(calls.splice(0), ["token:expired-token", "visitor:visitor-1"]);
-
-assert.equal(await auth.resolveIdentity(undefined, undefined), undefined, "missing credentials resolve to anonymous");
+assert.equal(await auth.resolveIdentity(undefined, undefined), undefined);
 assert.deepEqual(calls.splice(0), ["token:-", "visitor:-"]);
 
-assert.equal(await auth.createSession("account-1", "visitor-1"), "new-token");
-assert.deepEqual(calls.splice(0), ["create:account-1", "remember:visitor-1:account-1"]);
+// Login rejects unknown users and bad passwords, then creates a durable session.
+assert.equal(await auth.login("missing", "correct"), undefined);
+assert.deepEqual(calls.splice(0), ["login:missing"]);
+assert.equal(await auth.login("abhi", "wrong"), undefined);
+assert.deepEqual(calls.splice(0), ["login:abhi", "verify:wrong"]);
+const login = await auth.login(" Abhi ", "correct", "visitor-1");
+assert.equal(login?.token, "new-token");
+assert.equal(login?.user.id, "account-1");
+assert.equal("pass" in (login?.user || {}), false, "password hash is never returned");
+assert.deepEqual(calls.splice(0), ["login:Abhi", "verify:correct", "create-token:account-1", "remember:visitor-1:account-1"]);
 
+// Register a new account, or upgrade an existing guest without changing its ID.
+const registered = await auth.register("new-user", "secret", "visitor-2");
+assert.equal(registered?.user.username, "new-user");
+assert.notEqual(registered?.user.id, "");
+assert.deepEqual(calls.splice(0).map(x => x.startsWith("create-user:") ? "create-user:new-user" : x), [
+  "create-user:new-user",
+  `create-token:${registered.user.id}`,
+  `remember:visitor-2:${registered.user.id}`,
+]);
+const upgraded = await auth.register("parent", "secret", "visitor-1", guest);
+assert.equal(upgraded?.user.id, guest.id, "guest upgrade preserves account ID");
+assert.equal(upgraded?.user.guest, 0);
+assert.deepEqual(calls.splice(0), [
+  "upgrade:guest-1:parent",
+  "create-token:guest-1",
+  "remember:visitor-1:guest-1",
+]);
+
+// A failed visitor persistence rolls back the just-created token.
+const rollbackStore = {
+  ...store,
+  async rememberVisitor() { throw new Error("visitor write failed"); },
+};
+const rollbackAuth = createPostgresAuthService(rollbackStore);
+await assert.rejects(() => rollbackAuth.createSession("account-1", "visitor-1"), /visitor write failed/);
+assert.equal(calls.at(-1), "delete-token:new-token");
+
+// Logout clears both identities.
 await auth.endSession("new-token", "visitor-1");
 assert.deepEqual(calls.splice(0).sort(), ["delete-token:new-token", "delete-visitor:visitor-1"]);
 
