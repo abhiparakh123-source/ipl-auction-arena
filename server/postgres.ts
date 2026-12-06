@@ -90,9 +90,16 @@ export async function upgradePostgresGuest(
 
 /** Verify a stored scrypt hash without leaking timing information. */
 export function verifyPostgresPassword(password: string, user: Pick<DbUser, "pass" | "salt">): boolean {
-  const actual = crypto.scryptSync(password, user.salt, 32);
-  const expected = Buffer.from(user.pass, "hex");
-  return actual.length === expected.length && crypto.timingSafeEqual(actual, expected);
+  // Stored hashes are exactly 32 bytes encoded as 64 hexadecimal characters.
+  // Validate before deriving/comparing so corrupt rows fail closed.
+  if (!password || !user.salt || !/^[a-f0-9]{64}$/i.test(user.pass)) return false;
+  try {
+    const actual = crypto.scryptSync(password, user.salt, 32);
+    const expected = Buffer.from(user.pass, "hex");
+    return crypto.timingSafeEqual(actual, expected);
+  } catch {
+    return false;
+  }
 }
 
 /** Update only profile fields accepted by PATCH /api/me. */
