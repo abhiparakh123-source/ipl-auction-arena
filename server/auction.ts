@@ -2,6 +2,7 @@
 import type { WebSocket } from "ws";
 import { db, audit, uid, getUser, grantAchievement, addXp } from "./db";
 import { shufflePlayers } from "./shuffle";
+import { buildDraftOrder } from './draft';
 import { buildPool, getSummary, getPlayer, mini2026Retained, MINI_2026_PURSE, eraRating, allSummaries, intlOverride } from "./data";
 import {
   FRANCHISES, FRANCHISE_BY_ID, MODE_BY_ID, defaultSettings, nextBid, round2, fmtCr, AI_PERSONALITIES, ageOn,
@@ -511,17 +512,11 @@ export class Room {
     const ownedIds = new Set(s.teams.flatMap((t) => t.squad.map((x) => x.pid)));
     const pool = shufflePlayers(buildPool(s.settings).filter((p) => !ownedIds.has(p.pid)));
     s.pool = pool.map((p) => ({ ...p, status: "pending" as const, round: 1 }));
-    const order: string[] = [];
-    for (let round = 0; round < s.settings.squadMax; round++) {
-      const ids = s.teams.map((t) => t.id);
-      if (s.mode === "random_draft") {
-        order.push(...shufflePlayers(ids));
-      } else {
-        if ((round % 2 === 0) === (s.mode === "snake_reverse")) ids.reverse();
-        order.push(...ids);
-      }
-    }
-    s.draftOrder = order;
+    s.draftOrder = buildDraftOrder(
+      s.teams.map((t) => t.id),
+      s.settings.squadMax,
+      s.mode as "snake" | "snake_reverse" | "random_draft",
+    );
     s.draftTurn = 0;
     s.status = "draft";
     s.lot = null;
