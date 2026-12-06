@@ -88,6 +88,38 @@ export async function upgradePostgresGuest(
   return (data || undefined) as UserRow | undefined;
 }
 
+/** Verify a stored scrypt hash without leaking timing information. */
+export function verifyPostgresPassword(password: string, user: Pick<DbUser, "pass" | "salt">): boolean {
+  const actual = crypto.scryptSync(password, user.salt, 32);
+  const expected = Buffer.from(user.pass, "hex");
+  return actual.length === expected.length && crypto.timingSafeEqual(actual, expected);
+}
+
+/** Update only profile fields accepted by PATCH /api/me. */
+export async function updatePostgresUserProfile(
+  id: string,
+  patch: {
+    bio?: string | null;
+    avatar?: string | null;
+    privacy?: string;
+    settings?: string;
+  },
+): Promise<UserRow | undefined> {
+  const update: Record<string, string | null> = {};
+  if (patch.bio !== undefined) update.bio = patch.bio;
+  if (patch.avatar !== undefined) update.avatar = patch.avatar;
+  if (patch.privacy !== undefined) update.privacy = patch.privacy;
+  if (patch.settings !== undefined) update.settings = patch.settings;
+  if (!Object.keys(update).length) return getPostgresUser(id);
+  const { data, error } = await getClient().from("users")
+    .update(update)
+    .eq("id", id)
+    .select("id,username,avatar,bio,privacy,xp,settings,guest,created")
+    .maybeSingle();
+  fail("profile update", error);
+  return (data || undefined) as UserRow | undefined;
+}
+
 export async function getPostgresLoginUser(username: string): Promise<DbUser | undefined> {
   // The database has a unique index on lower(username); use ilike for the
   // same case-insensitive username semantics as the former SQLite column.
