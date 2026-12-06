@@ -1,0 +1,42 @@
+# PostgreSQL refactor inventory
+
+This inventory was prepared from `feature/draft-shuffle-persistence` while planning the SQLite-to-Supabase migration. It is a scope map, not evidence that the migration is complete.
+
+## Direct SQLite usage found
+
+The scan below counts source lines containing direct `db.prepare`, `db.exec`, or `db.pragma` calls. A single line may contain multiple operations, and indirect helpers/callers are not included.
+
+| Module | Source lines | Direct DB-call lines | Main responsibility |
+|---|---:|---:|---|
+| `server/db.ts` | 92 | 9 | SQLite initialization; user/token/XP/audit/achievement helpers |
+| `server/routes.ts` | 644 | 63 | Authentication, profiles, player edits, friends, invites, leagues, watchlists, careers and tournaments |
+| `server/auction.ts` | 1,357 | 5 | Room recovery/save, membership, room-code uniqueness, game records |
+| `server/tournament.ts` | 235 | 4 | Match schema, match save/load and game records |
+| `server/data.ts` | 287 | 2 | Player override/custom-player loading during rebuild |
+| `server/ws.ts` | 53 | 1 | WebSocket visitor identity lookup |
+| `server/index.ts` | 123 | 0 | Server startup; must await database readiness before routes/room recovery |
+ 
+## Refactor constraints
+
+1. **The change is cross-cutting.** The largest concentration is `routes.ts`, but replacing the driver in `db.ts` alone would leave synchronous calls in every other module.
+2. **Startup is currently synchronous.** `db.ts` creates the SQLite database and schema at import time; `data.ts` calls `rebuild()` at module load; `tournament.ts` creates its table at module load; room recovery runs at route registration. PostgreSQL connection and schema readiness must become an explicit awaited startup phase.
+3. **WebSocket identity is async-sensitive.** The connection handler currently resolves token and visitor identity synchronously. It must authenticate asynchronously before accepting room actions, and handle connection closure while lookup is pending.
+4. **Room state is a consistency boundary.** Room state and membership writes must not be split across partially completed async operations. Recovery must finish before the app accepts traffic.
+5. **HTTP handlers need deliberate conversion.** Route callbacks that currently call synchronous helpers must await them, including nested lookups and loops. Error responses and status codes must remain stable.
+6. **SQLite SQL needs explicit rewrites.** Replace `?` placeholders, `INSERT OR IGNORE`, and `INSERT OR REPLACE`; use `RETURNING id` for generated IDs. Preserve case-insensitive username uniqueness, conflict behavior and foreign-key semantics.
+7. **Transactions are required** for registration plus token/visitor creation, room-state plus membership changes, and tournament/game-record writes.
+
+## Recommended implementation order
+
+1. Add a server-only PostgreSQL pool module and an awaited startup health/schema check. Keep the old SQLite implementation isolated until the replacement is ready; do not add a production fallback.
+2. Port `db.ts` helpers and define async return types. Add unit/integration coverage for user lookup, password login, token issuance, visitor identity and achievements.
+3. Port `data.ts` loading and make player rebuild explicitly async before serving player endpoints.
+4. Port `tournament.ts` and its generated-ID paths.
+5. Port `auction.ts` room recovery, state writes, membership and game records; test reconnect and concurrent writes.
+6. Port `routes.ts` in logical groups (auth/profile, players, social, watchlist/career/tournament APIs), awaiting every operation.
+7. Port WebSocket authentication and startup sequencing.
+8. Remove `better-sqlite3` only after repository-wide search confirms no imports/calls remain; run the PostgreSQL integration suite before deployment.
+
+## Verification gate
+
+Do not merge or deploy until CI verifies all of the following against PostgreSQL: fresh registration, login after server restart, token and visitor identity, profile updates, friends/invites, achievements/watchlist, room create/join/reconnect, auction save/recovery, tournament save/recovery, and concurrent writes. Existing SQLite data must be exported/imported and row-count checked separately; schema creation alone does not migrate user accounts.
