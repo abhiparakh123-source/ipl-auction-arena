@@ -57,6 +57,17 @@ assert.equal(guestCreateCalls[0], "create-user:Owner4821");
 assert.ok(guestCreateCalls[1].startsWith("create-token:"));
 assert.ok(guestCreateCalls[2].startsWith("remember:visitor-guest:"));
 
+// Guest creation stores a random private password and creates a durable session.
+const guestSession = await auth.createGuest("Anonymous", "visitor-guest");
+assert.equal(guestSession?.user.username, "Anonymous");
+assert.equal(guestSession?.user.guest, 1);
+assert.equal(guestSession?.token, "new-token");
+assert.deepEqual(calls.splice(0).map(x => x.startsWith("create-user:") ? "create-user:Anonymous" : x), [
+  "create-user:Anonymous",
+  `create-token:${guestSession.user.id}`,
+  `remember:visitor-guest:${guestSession.user.id}`,
+]);
+
 // Register a new account, or upgrade an existing guest without changing its ID.
 const registered = await auth.register("new-user", "secret", "visitor-2");
 assert.equal(registered?.user.username, "new-user");
