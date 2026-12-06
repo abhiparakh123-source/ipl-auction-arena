@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { db } from "./db";
 import { sampleShuffled, shufflePlayers } from "./shuffle";
-import { loadMergedPlayerRows, mergePlayerRows, type PlayerDataRow, type PlayerRowsRepository } from "./player-data";
+import { loadPlayerCatalogue, mergePlayerRows, type PlayerDataRow, type PlayerRowsRepository } from "./player-data";
 import type { PlayerSummary, RoomSettings, Role, IntlFormat } from "@shared/game";
 
 const dataDir = fs.existsSync(path.resolve(process.cwd(), "server/data")) ? path.resolve(process.cwd(), "server/data") : path.resolve(process.cwd(), "data");
@@ -77,10 +77,10 @@ export function rebuild() {
  * the wider route/WebSocket migration is complete.
  */
 export async function rebuildFromRepository(repository: PlayerRowsRepository): Promise<void> {
-  const players = await loadMergedPlayerRows(BASE, repository);
-  PLAYERS = players;
-  SUMMARY = Object.values(PLAYERS).map(summarize);
-  SUMMARY_BY_ID = Object.fromEntries(SUMMARY.map((s) => [s.id, s]));
+  const catalogue = await loadPlayerCatalogue(BASE, repository, summarize);
+  PLAYERS = catalogue.players;
+  SUMMARY = catalogue.summaries;
+  SUMMARY_BY_ID = catalogue.summariesById;
 }
 
 export function summarize(p: FullPlayer): PlayerSummary {
