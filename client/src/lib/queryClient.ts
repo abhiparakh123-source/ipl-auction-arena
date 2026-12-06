@@ -1,8 +1,20 @@
 import { QueryClient, QueryFunction } from "@tanstack/react-query";
 
 export const API_BASE = "__PORT_5000__".startsWith("__") ? "" : "__PORT_5000__";
-let TOKEN: string | null = null;
-export const setToken = (t: string | null) => { TOKEN = t; };
+const TOKEN_KEY = "ipl-arena-auth-token";
+let TOKEN: string | null = (() => {
+  try { return typeof window !== "undefined" ? window.localStorage.getItem(TOKEN_KEY) : null; }
+  catch { return null; }
+})();
+export const setToken = (t: string | null) => {
+  TOKEN = t;
+  try {
+    if (typeof window !== "undefined") {
+      if (t) window.localStorage.setItem(TOKEN_KEY, t);
+      else window.localStorage.removeItem(TOKEN_KEY);
+    }
+  } catch { /* Storage may be unavailable in private/restricted contexts. */ }
+};
 export const getToken = () => TOKEN;
 const authHeaders = (): Record<string, string> => (TOKEN ? { Authorization: `Bearer ${TOKEN}` } : {});
 
