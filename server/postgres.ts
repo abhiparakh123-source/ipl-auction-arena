@@ -44,6 +44,50 @@ export async function getPostgresUser(id: string): Promise<UserRow | undefined> 
   return (data || undefined) as UserRow | undefined;
 }
 
+/** Create a durable account record. A unique-index conflict is surfaced to the route as code 23505. */
+export async function createPostgresUser(input: {
+  id: string;
+  username: string;
+  password: string;
+  guest?: boolean;
+}): Promise<UserRow> {
+  const salt = crypto.randomBytes(8).toString("base64url");
+  const pass = crypto.scryptSync(input.password, salt, 32).toString("hex");
+  const row = {
+    id: input.id,
+    username: input.username,
+    pass,
+    salt,
+    created: Date.now(),
+    guest: input.guest ? 1 : 0,
+  };
+  const { data, error } = await getClient().from("users")
+    .insert(row)
+    .select("id,username,avatar,bio,privacy,xp,settings,guest,created")
+    .single();
+  fail("user creation", error);
+  if (!data) throw new Error("Supabase user creation returned no row.");
+  return data as UserRow;
+}
+
+/** Convert an existing guest identity into a password-protected account. */
+export async function upgradePostgresGuest(
+  id: string,
+  username: string,
+  password: string,
+): Promise<UserRow | undefined> {
+  const salt = crypto.randomBytes(8).toString("base64url");
+  const pass = crypto.scryptSync(password, salt, 32).toString("hex");
+  const { data, error } = await getClient().from("users")
+    .update({ username, pass, salt, guest: 0 })
+    .eq("id", id)
+    .eq("guest", 1)
+    .select("id,username,avatar,bio,privacy,xp,settings,guest,created")
+    .maybeSingle();
+  fail("guest account upgrade", error);
+  return (data || undefined) as UserRow | undefined;
+}
+
 export async function getPostgresLoginUser(username: string): Promise<DbUser | undefined> {
   // The database has a unique index on lower(username); use ilike for the
   // same case-insensitive username semantics as the former SQLite column.
