@@ -17,6 +17,7 @@ import type { UserRow } from "./db";
 import type { RoomState } from "./auction";
 import { canModifyPlayerOwnedBy } from "./player-ownership";
 import { createPlayerRowsRepository } from "./player-data";
+import { toRoomStorageRow } from "./room-data";
 
 export type PostgresLoginUser = UserRow & { pass: string; salt: string };
 
@@ -325,16 +326,7 @@ export async function getPostgresActiveRooms(): Promise<PostgresRoomRow[]> {
 
 /** Persist the complete authoritative room snapshot and its searchable metadata atomically. */
 export async function savePostgresRoom(state: RoomState, updated = Date.now()): Promise<void> {
-  const row = {
-    code: state.code,
-    state: JSON.stringify(state),
-    updated,
-    host_id: state.hostId,
-    mode: state.mode,
-    public: state.settings.isPublic ? 1 : 0,
-    status: state.status,
-    name: state.name,
-  };
+  const row = toRoomStorageRow(state, updated);
   const { error } = await getClient().from("rooms").upsert(row, { onConflict: "code" });
   fail("room save", error);
 }
