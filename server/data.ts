@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { db } from "./db";
+import { shufflePlayers } from "./shuffle";
 import type { PlayerSummary, RoomSettings, Role, IntlFormat } from "@shared/game";
 
 const dataDir = fs.existsSync(path.resolve(process.cwd(), "server/data")) ? path.resolve(process.cwd(), "server/data") : path.resolve(process.cwd(), "data");
@@ -186,7 +187,7 @@ export function buildPool(s: RoomSettings): { pid: string; base: number; set: st
       break;
     }
     case "custom": list = (s.customPool || []).map((id) => SUMMARY_BY_ID[id]).filter(Boolean); break;
-    case "quick": list = S.filter((x) => isActive(PLAYERS[x.id]) && !x.ratings.limited).sort(byRating).slice(0, 140).sort(() => Math.random() - 0.5).slice(0, s.poolSize || 60); break;
+    case "quick": list = shufflePlayers(S.filter((x) => isActive(PLAYERS[x.id]) && !x.ratings.limited).sort(byRating).slice(0, 140)).slice(0, s.poolSize || 60); break;
     default: list = S.filter((x) => isActive(PLAYERS[x.id]));
   }
   if (s.pool === "legends") {
