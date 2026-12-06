@@ -56,3 +56,5 @@ Do not merge or deploy until CI verifies all of the following against PostgreSQL
 - These are tested migration seams only. `auction.ts` and `tournament.ts` still use SQLite synchronously; do not enable the PostgreSQL repository in production until their callers, recovery startup, and transaction boundaries are converted.
 
 - `restorePostgresRoomStates()` now composes the PostgreSQL active-room query with the tested JSON validation/recovery helper and returns valid snapshots plus per-room errors. It remains an explicit entry point; startup does not call it until the auction engine recovery path is migrated.
+
+- Added a tested async tournament-match repository contract and a PostgreSQL adapter using the existing `matches(code, season, n)` composite key. The simulated tournament engine still uses synchronous SQLite for writes and reads; the adapter is groundwork only and is not wired into match simulation yet.
