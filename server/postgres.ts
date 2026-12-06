@@ -15,6 +15,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import crypto from "node:crypto";
 import type { UserRow } from "./db";
 import { createRoomPersistenceRepository, restoreRoomStorageRows, toRoomStorageRow, type RoomStorageState } from "./room-data";
+import { createTournamentMatchRepository } from "./tournament-data";
 import { canModifyPlayerOwnedBy } from "./player-ownership";
 import { createPlayerRowsRepository } from "./player-data";
 
@@ -380,3 +381,26 @@ export const postgresRoomRepository = createRoomPersistenceRepository({
   save: savePostgresRoom,
   addMember: addPostgresRoomMember,
 });
+
+/** Save a simulated match result using the durable composite room/season/match key. */
+async function savePostgresTournamentMatch(row: { code: string; season: number; n: number; data: string }): Promise<void> {
+  const { error } = await getClient().from("matches")
+    .upsert(row, { onConflict: "code,season,n" });
+  fail("tournament match save", error);
+}
+
+/** Read one persisted simulated match result. */
+async function getPostgresTournamentMatch(code: string, season: number, n: number) {
+  const { data, error } = await getClient().from("matches")
+    .select("code,season,n,data")
+    .eq("code", code).eq("season", season).eq("n", n).maybeSingle();
+  fail("tournament match lookup", error);
+  return data as { code: string; season: number; n: number; data: string } | null;
+}
+
+/** Ready-to-inject durable match repository; tournament runtime remains SQLite until async cutover. */
+export const postgresTournamentMatchRepository = createTournamentMatchRepository({
+  save: savePostgresTournamentMatch,
+  get: getPostgresTournamentMatch,
+});
+
