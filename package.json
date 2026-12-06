@@ -9,7 +9,7 @@
     "start": "NODE_ENV=production node dist/index.cjs",
     "check": "tsc",
     "db:push": "drizzle-kit push",
-    "test": "node --import tsx tests/player-ownership.mjs && node --import tsx tests/player-data.mjs && node --import tsx tests/shuffle.mjs && node --import tsx tests/draft.mjs && node --import tsx tests/postgres-password.mjs && node --import tsx tests/postgres-auth.mjs && node --import tsx tests/ws-auth.mjs && node tests/schema-parity.mjs"
+    "test": "node --import tsx tests/player-ownership.mjs && node --import tsx tests/player-data.mjs && node --import tsx tests/shuffle.mjs && node --import tsx tests/draft.mjs && node --import tsx tests/postgres-password.mjs && node --import tsx tests/postgres-auth.mjs && node --import tsx tests/ws-auth.mjs && node --import tsx tests/http-auth.mjs && node tests/schema-parity.mjs"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.4.0",
