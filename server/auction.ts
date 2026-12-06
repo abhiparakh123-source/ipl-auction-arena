@@ -386,7 +386,7 @@ export class Room {
     // Respect each franchise AI selection; null explicitly means no AI.
     audit(s.code, userId, "start", { teams: s.teams.map((t) => [t.id, t.ownerId || "ai:" + t.ai]) });
     if (s.universe === "real2026") return this.startReal2026();
-    if (s.mode === "snake" || s.mode === "snake_reverse") return this.beginDraft();
+    if (s.mode === "snake" || s.mode === "snake_reverse" || s.mode === "random_draft") return this.beginDraft();
     // legends: era-specific ratings
     if (s.mode === "legends" || (s.settings.format && s.settings.format !== "ipl")) {
       s.ratingOverrides = {};
@@ -524,14 +524,18 @@ export class Room {
     const order: string[] = [];
     for (let round = 0; round < s.settings.squadMax; round++) {
       const ids = s.teams.map((t) => t.id);
-      if ((round % 2 === 0) === (s.mode === "snake_reverse")) ids.reverse();
-      order.push(...ids);
+      if (s.mode === "random_draft") {
+        order.push(...shufflePlayers(ids));
+      } else {
+        if ((round % 2 === 0) === (s.mode === "snake_reverse")) ids.reverse();
+        order.push(...ids);
+      }
     }
     s.draftOrder = order;
     s.draftTurn = 0;
     s.status = "draft";
     s.lot = null;
-    this.news(`Snake Draft begins: ${s.pool.length} players available. Pick order reverses each round.`, "system");
+    this.news(s.mode === "random_draft" ? `Random Order Draft begins: ${s.pool.length} players available. Franchise order is randomized every round.` : `Snake Draft begins: ${s.pool.length} players available. Pick order reverses each round.`, "system");
     audit(s.code, s.hostId, "draft_start", { teams: s.teams.length, rounds: s.settings.squadMax, pool: s.pool.length });
     this.advanceDraft();
     this.changed();
@@ -555,7 +559,7 @@ export class Room {
     }
     if ((s.draftTurn || 0) >= (s.draftOrder || []).length || s.teams.every((t) => t.squad.length >= s.settings.squadMax) || !s.pool.some((p) => p.status === "pending")) {
       s.status = "post";
-      this.news("Snake Draft complete. Squads are ready for the season.", "system");
+      this.news(`${s.mode === "random_draft" ? "Random Order Draft" : "Snake Draft"} complete. Squads are ready for the season.`, "system");
       audit(s.code, "system", "draft_complete", s.teams.map((t) => [t.id, t.squad.map((p) => p.pid)]));
     }
   }
