@@ -200,6 +200,85 @@ export async function getPostgresPlayerRows(): Promise<{
   };
 }
 
+/** Ownership conflict raised when a player row belongs to another account. */
+export class PostgresPlayerOwnershipError extends Error {
+  constructor() {
+    super("Another user owns this player edit. Only its creator can change or remove it.");
+    this.name = "PostgresPlayerOwnershipError";
+  }
+}
+
+export interface PostgresOwnedPlayerRow {
+  pid: string;
+  data: string;
+  by: string | null;
+  updated?: number | null;
+  created?: number | null;
+}
+
+async function getOwnedPlayerRow(table: "player_overrides" | "custom_players", pid: string): Promise<PostgresOwnedPlayerRow | undefined> {
+  const { data, error } = await getClient().from(table)
+    .select("pid,data,by,updated,created").eq("pid", pid).maybeSingle();
+  fail(`${table} lookup`, error);
+  return (data || undefined) as PostgresOwnedPlayerRow | undefined;
+}
+
+/**
+ * Save an edit without allowing a different account to take over an existing
+ * player's edit. The conditional update makes the ownership check atomic.
+ */
+export async function savePostgresPlayerOverride(pid: string, data: string, actorId: string, updated = Date.now()): Promise<void> {
+  const existing = await getOwnedPlayerRow("player_overrides", pid);
+  if (!existing) {
+    const { error } = await getClient().from("player_overrides")
+      .insert({ pid, data, by: actorId, updated });
+    fail("player override creation", error);
+    return;
+  }
+  if (existing.by && existing.by !== actorId) throw new PostgresPlayerOwnershipError();
+  let query = getClient().from("player_overrides").update({ data, by: actorId, updated }).eq("pid", pid);
+  query = existing.by ? query.eq("by", actorId) : query.is("by", null);
+  const { data: saved, error } = await query.select("pid").maybeSingle();
+  fail("player override update", error);
+  if (!saved) throw new PostgresPlayerOwnershipError();
+}
+
+/** Delete an edit only if it is unowned legacy data or belongs to the caller. */
+export async function deletePostgresPlayerOverride(pid: string, actorId: string): Promise<boolean> {
+  const existing = await getOwnedPlayerRow("player_overrides", pid);
+  if (!existing) return false;
+  if (existing.by && existing.by !== actorId) throw new PostgresPlayerOwnershipError();
+  let query = getClient().from("player_overrides").delete().eq("pid", pid);
+  query = existing.by ? query.eq("by", actorId) : query.is("by", null);
+  const { data, error } = await query.select("pid").maybeSingle();
+  fail("player override deletion", error);
+  if (!data) throw new PostgresPlayerOwnershipError();
+  return true;
+}
+
+/** Insert an imported player; its creator is recorded for later authorization. */
+export async function createPostgresCustomPlayer(row: {
+  pid: string; data: string; actorId: string; created?: number;
+}): Promise<void> {
+  const { error } = await getClient().from("custom_players").insert({
+    pid: row.pid, data: row.data, by: row.actorId, created: row.created ?? Date.now(),
+  });
+  fail("custom player creation", error);
+}
+
+/** Delete an imported player only for its creator (or unowned legacy rows). */
+export async function deletePostgresCustomPlayer(pid: string, actorId: string): Promise<boolean> {
+  const existing = await getOwnedPlayerRow("custom_players", pid);
+  if (!existing) return false;
+  if (existing.by && existing.by !== actorId) throw new PostgresPlayerOwnershipError();
+  let query = getClient().from("custom_players").delete().eq("pid", pid);
+  query = existing.by ? query.eq("by", actorId) : query.is("by", null);
+  const { data, error } = await query.select("pid").maybeSingle();
+  fail("custom player deletion", error);
+  if (!data) throw new PostgresPlayerOwnershipError();
+  return true;
+}
+
 export async function verifyPostgresReady(): Promise<void> {
   const { error } = await getClient().from("users").select("id", { head: true, count: "exact" }).limit(1);
   fail("readiness check", error);
