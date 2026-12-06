@@ -21,7 +21,7 @@ function tableDefinitions(source, pattern) {
     while (i < source.length && depth > 0) {
       const ch = source[i];
       if (quote) {
-        if (ch === quote && source[i - 1] !== "\") quote = null;
+        if (ch === quote && source[i - 1] !== "\\") quote = null;
       } else if (ch === "'" || ch === '"' || ch === "\`") {
         quote = ch;
       } else if (ch === "(") depth++;
@@ -37,7 +37,7 @@ function tableDefinitions(source, pattern) {
     for (let j = 0; j < body.length; j++) {
       const ch = body[j];
       if (quote) {
-        if (ch === quote && body[j - 1] !== "\") quote = null;
+        if (ch === quote && body[j - 1] !== "\\") quote = null;
       } else if (ch === "'" || ch === '"' || ch === "\`") quote = ch;
       else if (ch === "(") depth++;
       else if (ch === ")") depth--;
