@@ -14,6 +14,7 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import crypto from "node:crypto";
 import type { UserRow } from "./db";
+import type { RoomState } from "./auction";
 import { canModifyPlayerOwnedBy } from "./player-ownership";
 import { createPlayerRowsRepository } from "./player-data";
 
