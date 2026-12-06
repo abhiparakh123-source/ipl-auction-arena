@@ -5,8 +5,7 @@ export interface RoomStorageState {
   mode: string;
   status: string;
   settings: { isPublic?: boolean };
-  members: Array<{ online: boolean; [key: string]: unknown }>;
-  [key: string]: unknown;
+  members: Array<{ online: boolean }>;
 }
 
 export interface RoomStorageRow {
