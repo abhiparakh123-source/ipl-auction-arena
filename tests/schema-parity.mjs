@@ -13,8 +13,8 @@ const postgresSchema = readFileSync(
 const names = (source, pattern) =>
   [...source.matchAll(pattern)].map((match) => match[1].toLowerCase());
 
-const sqliteTables = new Set(names(sqliteSources, /CREATE TABLE IF NOT EXISTS\\s+(\\w+)/gi));
-const postgresTables = new Set(names(postgresSchema, /CREATE TABLE\\s+(\\w+)/gi));
+const sqliteTables = new Set(names(sqliteSources, /CREATE TABLE IF NOT EXISTS\s+(\w+)/gi));
+const postgresTables = new Set(names(postgresSchema, /CREATE TABLE\s+(\w+)/gi));
 
 assert.ok(sqliteTables.size > 0, "SQLite schema inventory must not be empty");
 assert.ok(postgresTables.size > 0, "PostgreSQL schema inventory must not be empty");
