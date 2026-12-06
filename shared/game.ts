@@ -119,7 +119,7 @@ export function fmtCr(n: number | null | undefined) {
 }
 
 // ---------- Modes ----------
-export type IplModeId = "mega" | "mini" | "quick" | "custom" | "marquee" | "uncapped" | "legends" | "blind" | "championship" | "ai";
+export type IplModeId = "mega" | "mini" | "quick" | "snake" | "custom" | "marquee" | "uncapped" | "legends" | "blind" | "championship" | "ai";
 export type IntlFormat = "t20i" | "odi" | "test";
 export type Format = "ipl" | IntlFormat;
 export type IntlPool = "india_now" | "india_all" | "world" | "allstars";
@@ -206,6 +206,12 @@ export const MODES: ModeDef[] = [
     description: "A compact 60-player pool, short timers and double increments for fast games with friends.",
     mechanics: ["60 players", "6-second bid clock", "2x bid increments", "₹60 cr purse, 11-15 squad, 5 overseas", "No unsold round"],
     defaults: { ruleset: "ipl2025", purse: 60, squadMin: 11, squadMax: 15, overseasMax: 5, rtm: false, bidTimer: 6, introTimer: 2, incrementMultiplier: 2, pool: "quick", poolSize: 60, marqueeSets: false, unsoldRounds: 0 },
+  },
+  {
+    id: "snake", format: "ipl", name: "Snake Draft", tagline: "Pick your dream XI", accent: "#A78BFA",
+    description: "Take turns selecting players from a shuffled pool. The pick order reverses every round, so the last team to pick in one round picks first in the next.",
+    mechanics: ["Classic serpentine pick order", "One player per turn", "Shuffled eligible player pool every new room", "AI / auto-filled picks for unclaimed teams", "No bidding — build your squad through strategy"],
+    defaults: { ruleset: "ipl2025", purse: 100, squadMin: 11, squadMax: 15, overseasMax: 8, rtm: false, bidTimer: 20, introTimer: 0, pool: "active", aiFill: true, marqueeSets: false, unsoldRounds: 0 },
   },
   {
     id: "custom", format: "ipl", name: "Custom Auction", tagline: "Your rules", accent: "#B57BFF",
