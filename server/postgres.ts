@@ -49,7 +49,7 @@ export async function getPostgresLoginUser(username: string): Promise<DbUser | u
   // same case-insensitive username semantics as the former SQLite column.
   const { data, error } = await getClient().from("users")
     .select("id,username,pass,salt,created,avatar,bio,privacy,xp,settings,guest")
-    .ilike("username", username).eq("guest", 0).maybeSingle();
+    .ilike("username", username.replace(/[\\%_]/g, "\\\\.ilike("username", username)")).eq("guest", 0).maybeSingle();
   fail("login lookup", error);
   return (data || undefined) as DbUser | undefined;
 }
