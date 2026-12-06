@@ -22,7 +22,7 @@ export interface PostgresAuthStore {
   getUserByToken(token: string | undefined): Promise<UserRow | undefined>;
   getUserByVisitor(visitor: string | undefined): Promise<UserRow | undefined>;
   getLoginUser(username: string): Promise<PostgresLoginUser | undefined>;
-  createUser(input: { id: string; username: string; password: string }): Promise<UserRow>;
+  createUser(input: { id: string; username: string; password: string; guest?: boolean }): Promise<UserRow>;
   upgradeGuest(id: string, username: string, password: string): Promise<UserRow | undefined>;
   verifyPassword(password: string, user: Pick<PostgresLoginUser, "pass" | "salt">): boolean;
   createToken(userId: string): Promise<string>;
@@ -76,6 +76,18 @@ export function createPostgresAuthService(store: PostgresAuthStore = defaultStor
       if (!account || !store.verifyPassword(password, account)) return undefined;
       const token = await createSession(account.id, visitor);
       const { pass: _pass, salt: _salt, ...user } = account;
+      return { user, token };
+    },
+
+    /** Create a durable guest identity; its random password is never exposed. */
+    async createGuest(username: string, visitor?: string) {
+      const user = await store.createUser({
+        id: newUserId(),
+        username: username.trim(),
+        password: crypto.randomBytes(32).toString("base64url"),
+        guest: true,
+      });
+      const token = await createSession(user.id, visitor);
       return { user, token };
     },
 
