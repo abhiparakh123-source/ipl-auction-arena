@@ -57,3 +57,21 @@ export function restoreRoomStorageRows<T extends RoomStorageState>(
   }
   return { rooms, errors };
 }
+
+
+export interface RoomPersistenceOperations {
+  exists(code: string): Promise<boolean>;
+  loadActive(): Promise<RoomStorageReadRow[]>;
+  save(state: RoomStorageState, updated?: number): Promise<void>;
+  addMember(code: string, userId: string): Promise<void>;
+}
+
+/** Stable async boundary shared by SQLite/PostgreSQL room stores and the room engine. */
+export function createRoomPersistenceRepository(operations: RoomPersistenceOperations) {
+  return {
+    exists: (code: string) => operations.exists(code),
+    loadActive: () => operations.loadActive(),
+    save: (state: RoomStorageState, updated?: number) => operations.save(state, updated),
+    addMember: (code: string, userId: string) => operations.addMember(code, userId),
+  };
+}
