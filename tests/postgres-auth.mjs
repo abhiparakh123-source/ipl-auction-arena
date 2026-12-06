@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createPostgresAuthService } from "../server/postgres-auth.ts";
+import { createPostgresAuthService, createPostgresIdentityResolver } from "../server/postgres-auth.ts";
 
 const account = { id: "account-1", username: "abhi", avatar: null, bio: null, privacy: "friends", xp: 0, settings: "{}", guest: 0, created: 1 };
 const guest = { ...account, id: "guest-1", username: "guest", guest: 1 };
@@ -101,3 +101,18 @@ await auth.endSession("new-token", "visitor-1");
 assert.deepEqual(calls.splice(0).sort(), ["delete-token:new-token", "delete-visitor:visitor-1"]);
 
 console.log("PostgreSQL auth service tests passed.");
+
+const resolverCalls = [];
+const resolverService = {
+  async resolveIdentity(token, visitor) {
+    resolverCalls.push({ token, visitor });
+    return token === "valid-token" ? account : visitor === "visitor-1" ? guest : undefined;
+  },
+};
+const identityResolver = createPostgresIdentityResolver(resolverService);
+assert.equal(await identityResolver("valid-token", "visitor-1"), account);
+assert.equal(await identityResolver(undefined, "visitor-1"), guest);
+assert.deepEqual(resolverCalls, [
+  { token: "valid-token", visitor: "visitor-1" },
+  { token: undefined, visitor: "visitor-1" },
+]);
