@@ -13,6 +13,7 @@ import {
   getPostgresUserByVisitor,
   rememberPostgresVisitor,
   upgradePostgresGuest,
+  updatePostgresUserProfile,
   verifyPostgresPassword,
   type PostgresLoginUser,
 } from "./postgres";
@@ -30,6 +31,10 @@ export interface PostgresAuthStore {
   rememberVisitor(visitor: string | undefined, userId: string): Promise<void>;
   deleteToken(token: string | undefined): Promise<void>;
   deleteVisitor(visitor: string | undefined): Promise<void>;
+  updateUserProfile(
+    id: string,
+    patch: { bio?: string | null; avatar?: string | null; privacy?: string; settings?: string },
+  ): Promise<UserRow | undefined>;
 }
 
 const defaultStore: PostgresAuthStore = {
@@ -43,6 +48,7 @@ const defaultStore: PostgresAuthStore = {
   rememberVisitor: rememberPostgresVisitor,
   deleteToken: deletePostgresToken,
   deleteVisitor: deletePostgresVisitor,
+  updateUserProfile: updatePostgresUserProfile,
 };
 
 import crypto from "node:crypto";
@@ -123,6 +129,14 @@ export function createPostgresAuthService(store: PostgresAuthStore = defaultStor
 
     /** Issue a durable token and persist the visitor-to-user association. */
     createSession,
+
+    /** Persist editable account profile fields without exposing storage details to routes. */
+    async updateProfile(
+      userId: string,
+      patch: { bio?: string | null; avatar?: string | null; privacy?: string; settings?: string },
+    ): Promise<UserRow | undefined> {
+      return store.updateUserProfile(userId, patch);
+    },
 
     /** Remove both forms of browser identity during logout. */
     async endSession(token?: string, visitor?: string): Promise<void> {
