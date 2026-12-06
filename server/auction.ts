@@ -1,5 +1,6 @@
 // Authoritative multiplayer room engine. All bids, purses, ownership, timers, results live here.
 import type { WebSocket } from "ws";
+import crypto from "node:crypto";
 import { db, audit, uid, getUser, grantAchievement, addXp } from "./db";
 import { buildPool, getSummary, getPlayer, mini2026Retained, MINI_2026_PURSE, eraRating, allSummaries, intlOverride } from "./data";
 import {
@@ -37,6 +38,17 @@ export interface RoomState {
 }
 
 const rooms = new Map<string, Room>();
+
+// Cryptographically unbiased Fisher-Yates shuffle: every new room gets a fresh
+// player order, while preserving the complete pool (no duplicates or omissions).
+function shufflePlayers<T>(items: T[]): T[] {
+  const shuffled = [...items];
+  for (let i = shuffled.length - 1; i > 0; i--) {
+    const j = crypto.randomInt(i + 1);
+    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+  }
+  return shuffled;
+}
 export const getRoom = (code: string) => rooms.get(code.toUpperCase());
 
 function clamp(n: any, a: number, b: number, d: number) { const x = Number(n); return isNaN(x) ? d : Math.max(a, Math.min(b, x)); }
@@ -507,7 +519,8 @@ export class Room {
     const s = this.s;
     const ownedIds = new Set(s.teams.flatMap((t) => t.squad.map((x) => x.pid)));
     const pool = buildPool(s.settings).filter((p) => !ownedIds.has(p.pid));
-    s.pool = pool.map((p) => ({ ...p, status: "pending" as const, round: 1 }));
+    // Re-shuffle the entire eligible pool on every game/season start.
+    s.pool = shufflePlayers(pool).map((p) => ({ ...p, status: "pending" as const, round: 1 }));
     if (s.mode === "legends") for (const p of s.pool) { const fp = getPlayer(p.pid); if (fp) s.ratingOverrides[p.pid] = eraRating(fp, s.settings.era); }
     if (s.settings.format && s.settings.format !== "ipl") {
       const fmt = s.settings.format;
