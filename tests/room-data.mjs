@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { restoreRoomStorageRows, toRoomStorageRow } from "../server/room-data.ts";
+import { createRoomPersistenceRepository, restoreRoomStorageRows, toRoomStorageRow } from "../server/room-data.ts";
 
 const state = {
   code: "ABC234",
@@ -39,4 +39,24 @@ assert.deepEqual(mixed.errors.map((error) => error.code), ["BROKEN", "MISMATCH",
 
 const privateRow = toRoomStorageRow({ ...state, settings: { isPublic: false } }, 7);
 assert.equal(privateRow.public, 0);
+const operations = [];
+const repository = createRoomPersistenceRepository({
+  async exists(code) { operations.push(`exists:${code}`); return code === "ABC234"; },
+  async loadActive() { operations.push("load"); return [row]; },
+  async save(room, updated) { operations.push(`save:${room.code}:${updated}`); },
+  async addMember(code, userId) { operations.push(`member:${code}:${userId}`); },
+});
+assert.equal(await repository.exists("ABC234"), true);
+assert.equal(await repository.exists("NOT-FOUND"), false);
+assert.deepEqual(await repository.loadActive(), [row]);
+await repository.save(state, 88);
+await repository.addMember("ABC234", "guest-2");
+assert.deepEqual(operations, [
+  "exists:ABC234",
+  "exists:NOT-FOUND",
+  "load",
+  "save:ABC234:88",
+  "member:ABC234:guest-2",
+]);
+
 console.log("Room storage serialization and recovery tests passed.");
