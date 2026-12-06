@@ -2,6 +2,7 @@
 import type { WebSocket } from "ws";
 import { db, audit, uid, getUser, grantAchievement, addXp } from "./db";
 import { shufflePlayers } from "./shuffle";
+import { restoreRoomStorageRows, type RoomPersistenceOperations } from "./room-data";
 import { buildDraftOrder } from './draft';
 import { buildPool, getSummary, getPlayer, mini2026Retained, MINI_2026_PURSE, eraRating, allSummaries, intlOverride } from "./data";
 import {
@@ -106,6 +107,27 @@ export function loadRooms() {
     } catch (e) { console.error("room load failed", row.code, e); }
   }
   return rooms.size;
+}
+
+/** Restore room-engine instances from an injected async store; startup remains SQLite until cutover. */
+export async function loadRoomsFromRepository(repository: Pick<RoomPersistenceOperations, "loadActive">) {
+  const rows = await repository.loadActive();
+  const restored = restoreRoomStorageRows<RoomState>(rows);
+  let loaded = 0;
+  for (const state of restored.rooms) {
+    try {
+      const room = new Room(state);
+      rooms.set(state.code, room);
+      room.recover();
+      loaded++;
+    } catch (error) {
+      restored.errors.push({
+        code: state.code,
+        message: error instanceof Error ? error.message : "Room engine recovery failed",
+      });
+    }
+  }
+  return { loaded, errors: restored.errors, total: rooms.size };
 }
 export function listPublicRooms() {
   return [...rooms.values()].filter((r) => r.s.settings.isPublic && r.s.status !== "complete").map((r) => r.summary());
