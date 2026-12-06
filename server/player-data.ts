@@ -57,3 +57,16 @@ export async function loadPlayerCatalogue<T extends Record<string, any>, S exten
   const summaries = Object.values(players).map(summarize);
   return { players, summaries, summariesById: Object.fromEntries(summaries.map((summary) => [summary.id, summary])) };
 }
+
+
+/** Adapt an async player-row loader to the shared repository contract. */
+export function createPlayerRowsRepository(
+  loadRows: () => Promise<{ overrides: readonly PlayerDataRow[]; customs: readonly PlayerDataRow[] }>,
+): PlayerRowsRepository {
+  return {
+    async loadPlayerRows() {
+      const rows = await loadRows();
+      return { overrides: rows.overrides, customs: rows.customs };
+    },
+  };
+}
