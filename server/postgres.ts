@@ -14,6 +14,7 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import crypto from "node:crypto";
 import type { UserRow } from "./db";
+import { canModifyPlayerOwnedBy } from "./player-ownership";
 
 export type PostgresLoginUser = UserRow & { pass: string; salt: string };
 
@@ -238,7 +239,7 @@ export async function savePostgresPlayerOverride(pid: string, data: string, acto
     fail("player override creation", error);
     return;
   }
-  if (existing.by && existing.by !== actorId) throw new PostgresPlayerOwnershipError();
+  if (!canModifyPlayerOwnedBy(existing.by, actorId)) throw new PostgresPlayerOwnershipError();
   let query = getClient().from("player_overrides").update({ data, by: actorId, updated }).eq("pid", pid);
   query = existing.by ? query.eq("by", actorId) : query.is("by", null);
   const { data: saved, error } = await query.select("pid").maybeSingle();
