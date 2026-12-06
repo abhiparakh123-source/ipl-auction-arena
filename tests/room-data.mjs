@@ -33,9 +33,12 @@ const mixed = restoreRoomStorageRows([
   { code: "BROKEN", state: "not-json" },
   { code: "MISMATCH", state: JSON.stringify({ ...state, code: "OTHER" }) },
   { code: "NO-MEMBERS", state: JSON.stringify({ ...state, members: undefined }) },
+  { code: "NO-TEAMS", state: JSON.stringify({ ...state, teams: undefined }) },
+  { code: "NO-SETTINGS", state: JSON.stringify({ ...state, settings: null }) },
+  { code: "BAD-MEMBER", state: JSON.stringify({ ...state, members: [null] }) },
 ]);
 assert.equal(mixed.rooms.length, 1, "a damaged room must not block valid room recovery");
-assert.deepEqual(mixed.errors.map((error) => error.code), ["BROKEN", "MISMATCH", "NO-MEMBERS"]);
+assert.deepEqual(mixed.errors.map((error) => error.code), ["BROKEN", "MISMATCH", "NO-MEMBERS", "NO-TEAMS", "NO-SETTINGS", "BAD-MEMBER"]);
 
 const privateRow = toRoomStorageRow({ ...state, settings: { isPublic: false } }, 7);
 assert.equal(privateRow.public, 0);
