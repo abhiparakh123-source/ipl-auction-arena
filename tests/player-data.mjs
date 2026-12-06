@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { loadMergedPlayerRows, mergePlayerRows } from "../server/player-data.ts";
+import { loadMergedPlayerRows, loadPlayerCatalogue, mergePlayerRows } from "../server/player-data.ts";
 
 const base = {
   base1: { id: "base1", name: "Base Player", ratings: { bat: 70, bowl: 20 }, tags: ["base"] },
@@ -43,5 +43,15 @@ assert.deepEqual(asyncResult.base2.ratings, { bat: 40, bowl: 65 });
 assert.equal(asyncResult.custom2.name, "Async Custom");
 assert.equal(asyncResult.custom2.custom, true);
 assert.equal(base.base2.ratings.bowl, undefined, "async loader does not mutate base data");
+
+// Catalogue construction is also storage-independent and produces consistent indexes.
+const catalogue = await loadPlayerCatalogue(base, {
+  async loadPlayerRows() {
+    return { overrides: [], customs: [{ pid: "catalogue1", data: JSON.stringify({ name: "Indexed Custom" }) }] };
+  },
+}, (player) => ({ id: player.id, name: player.name }));
+assert.equal(catalogue.players.catalogue1.custom, true);
+assert.deepEqual(catalogue.summariesById.catalogue1, { id: "catalogue1", name: "Indexed Custom" });
+assert.equal(catalogue.summaries.length, 3);
 
 console.log("Player data overlay tests passed.");
