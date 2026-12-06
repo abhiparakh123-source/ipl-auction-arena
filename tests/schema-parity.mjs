@@ -28,7 +28,7 @@ function tableDefinitions(source, pattern) {
       else if (ch === ")") depth--;
       i++;
     }
-    assert.equal(depth, 0, \`unclosed CREATE TABLE definition for \${name}\`);
+    assert.equal(depth, 0, "unclosed CREATE TABLE definition for " + name);
     const body = source.slice(start, i - 1);
     const parts = [];
     let partStart = 0;
@@ -71,8 +71,8 @@ for (const [table, sqliteColumns] of sqliteTables) {
   assert.deepEqual(
     postgresColumns,
     sqliteColumns,
-    \`column mismatch for \${table}: SQLite [\${sqliteColumns.join(", ")}], PostgreSQL [\${postgresColumns.join(", ")}]\`,
+    "column mismatch for " + table + ": SQLite [" + sqliteColumns.join(", ") + "], PostgreSQL [" + postgresColumns.join(", ") + "]",
   );
 }
 
-console.log(\`Database schema parity passed: \${sqliteTables.size} tables and all columns.\`);
+console.log("Database schema parity passed: " + sqliteTables.size + " tables and all columns.");
