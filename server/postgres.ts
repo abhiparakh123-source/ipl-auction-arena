@@ -183,19 +183,20 @@ export async function deletePostgresVisitor(visitor: string | undefined): Promis
 /** Explicitly used by integration tests to verify connectivity before startup. */
 /** Load editable player rows from the durable store for the async player-data bootstrap. */
 export async function getPostgresPlayerRows(): Promise<{
-  overrides: Array<{ pid: string; data: string }>;
-  customs: Array<{ pid: string; data: string }>;
+  overrides: Array<{ pid: string; data: string; by: string | null; updated: number | null }>;
+  customs: Array<{ pid: string; data: string; by: string | null; created: number | null }>;
 }> {
   const client = getClient();
   const [overridesResult, customsResult] = await Promise.all([
-    client.from("player_overrides").select("pid,data"),
-    client.from("custom_players").select("pid,data"),
+    client.from("player_overrides").select("pid,data,by,updated"),
+    client.from("custom_players").select("pid,data,by,created"),
   ]);
   fail("player overrides lookup", overridesResult.error);
   fail("custom players lookup", customsResult.error);
   return {
-    overrides: (overridesResult.data || []) as Array<{ pid: string; data: string }>,
-    customs: (customsResult.data || []) as Array<{ pid: string; data: string }>,
+    // Ownership metadata is required by the existing edit/revert/delete authorization checks.
+    overrides: (overridesResult.data || []) as Array<{ pid: string; data: string; by: string | null; updated: number | null }>,
+    customs: (customsResult.data || []) as Array<{ pid: string; data: string; by: string | null; created: number | null }>,
   };
 }
 
