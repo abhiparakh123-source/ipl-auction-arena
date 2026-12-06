@@ -15,7 +15,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import crypto from "node:crypto";
 import type { UserRow } from "./db";
 import { canModifyPlayerOwnedBy } from "./player-ownership";
-import type { PlayerRowsRepository } from "./player-data";
+import { createPlayerRowsRepository } from "./player-data";
 
 export type PostgresLoginUser = UserRow & { pass: string; salt: string };
 
@@ -291,12 +291,4 @@ export async function verifyPostgresReady(): Promise<void> {
 
 
 /** PostgreSQL adapter for the shared asynchronous player-data loader. */
-export const postgresPlayerRowsRepository: PlayerRowsRepository = {
-  async loadPlayerRows() {
-    const rows = await getPostgresPlayerRows();
-    return {
-      overrides: rows.overrides,
-      customs: rows.customs,
-    };
-  },
-};
+export const postgresPlayerRowsRepository = createPlayerRowsRepository(getPostgresPlayerRows);
