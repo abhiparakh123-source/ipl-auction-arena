@@ -60,7 +60,8 @@ function TopBar() {
 
 function RoomBody() {
   const { st, conn } = useRoom();
-  const main = st.status === "lobby" ? "lobby" : st.status === "retention" ? "retention" : st.status === "draft" ? "draft" : st.status === "auction" ? "arena" : "season";
+  const isDraftMode = st.mode === "snake" || st.mode === "snake_reverse";
+  const main = st.status === "lobby" ? "lobby" : st.status === "retention" ? "retention" : st.status === "draft" || (isDraftMode && st.status === "post") ? "draft" : st.status === "auction" ? "arena" : "season";
   const [tab, setTab] = useState(main);
   useEffect(() => { setTab(main); window.scrollTo({ top: 0 }); }, [main]);
   useEffect(() => conn.onEvent((ev) => {
@@ -75,7 +76,7 @@ function RoomBody() {
   const tabs: [string, string][] = [
     ...(st.status === "lobby" ? [["lobby", "Lobby"]] as [string, string][] : []),
     ...(st.status === "retention" ? [["retention", "Retention"]] as [string, string][] : []),
-    ...(st.status === "draft" ? [["draft", "Draft"]] as [string, string][] : []),
+    ...(st.status === "draft" || (isDraftMode && st.status === "post") ? [["draft", "Draft"]] as [string, string][] : []),
     ...(st.status === "auction" ? [["arena", "Arena"]] as [string, string][] : []),
     ...(st.status !== "lobby" && st.status !== "auction" && st.status !== "retention" ? [["season", "Season"]] as [string, string][] : []),
     ["squads", "Command Centre"], ["tactics", "Tactics"], ["market", "Trades"], ["whatif", "What-If Lab"], ["news", "Newsroom"], ["audit", "Audit"],
