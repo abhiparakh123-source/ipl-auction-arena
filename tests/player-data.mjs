@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { loadMergedPlayerRows, loadPlayerCatalogue, mergePlayerRows } from "../server/player-data.ts";
+import { createPlayerRowsRepository, loadMergedPlayerRows, loadPlayerCatalogue, mergePlayerRows } from "../server/player-data.ts";
 
 const base = {
   base1: { id: "base1", name: "Base Player", ratings: { bat: 70, bowl: 20 }, tags: ["base"] },
@@ -53,5 +53,18 @@ const catalogue = await loadPlayerCatalogue(base, {
 assert.equal(catalogue.players.catalogue1.custom, true);
 assert.deepEqual(catalogue.summariesById.catalogue1, { id: "catalogue1", name: "Indexed Custom" });
 assert.equal(catalogue.summaries.length, 3);
+
+// The repository adapter normalizes the persistence boundary and propagates failures.
+let adapterLoaded = false;
+const adaptedRepository = createPlayerRowsRepository(async () => {
+  adapterLoaded = true;
+  return { overrides: [{ pid: "base1", data: JSON.stringify({ name: "Adapter Edit" }) }], customs: [] };
+});
+const adaptedRows = await adaptedRepository.loadPlayerRows();
+assert.equal(adapterLoaded, true);
+assert.equal(adaptedRows.overrides[0].pid, "base1");
+assert.deepEqual(adaptedRows.customs, []);
+const brokenRepository = createPlayerRowsRepository(async () => { throw new Error("storage unavailable"); });
+await assert.rejects(() => brokenRepository.loadPlayerRows(), /storage unavailable/);
 
 console.log("Player data overlay tests passed.");
