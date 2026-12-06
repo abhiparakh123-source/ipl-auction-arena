@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { shufflePlayers } from "../server/shuffle.ts";
+import { sampleShuffled, shufflePlayers } from "../server/shuffle.ts";
 
 const empty = [];
 assert.deepEqual(shufflePlayers(empty), []);
@@ -24,3 +24,13 @@ const orders = new Set(
 assert.ok(orders.size > 1, "fresh shuffles should produce different orders");
 
 console.log("Player shuffle tests passed.");
+
+const sampled = sampleShuffled(snapshot, 25);
+assert.equal(sampled.length, 25, "sample returns the requested number of items");
+assert.equal(new Set(sampled).size, 25, "sample contains no duplicates");
+assert.ok(sampled.every((id) => snapshot.includes(id)), "sample only contains source items");
+assert.deepEqual(snapshot, original.map((item) => item.id), "sampling does not mutate its source");
+assert.deepEqual(sampleShuffled(snapshot, 0), [], "zero-sized sample is empty");
+assert.deepEqual(sampleShuffled(snapshot, -3), [], "negative sample size is clamped to zero");
+
+console.log("Shuffled sampling tests passed.");
