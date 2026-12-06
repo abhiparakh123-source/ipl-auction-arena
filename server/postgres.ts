@@ -14,7 +14,7 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import crypto from "node:crypto";
 import type { UserRow } from "./db";
-import type { RoomState } from "./auction";
+import { createRoomPersistenceRepository, toRoomStorageRow, type RoomStorageState } from "./room-data";
 import { canModifyPlayerOwnedBy } from "./player-ownership";
 import { createPlayerRowsRepository } from "./player-data";
 import { toRoomStorageRow } from "./room-data";
@@ -325,7 +325,7 @@ export async function getPostgresActiveRooms(): Promise<PostgresRoomRow[]> {
 }
 
 /** Persist the complete authoritative room snapshot and its searchable metadata atomically. */
-export async function savePostgresRoom(state: RoomState, updated = Date.now()): Promise<void> {
+export async function savePostgresRoom(state: RoomStorageState, updated = Date.now()): Promise<void> {
   const row = toRoomStorageRow(state, updated);
   const { error } = await getClient().from("rooms").upsert(row, { onConflict: "code" });
   fail("room save", error);
@@ -363,3 +363,12 @@ export async function addPostgresGameRecord(record: {
   });
   fail("game record insert", error);
 }
+
+
+/** Ready-to-inject durable room repository; not activated until the room engine is async. */
+export const postgresRoomRepository = createRoomPersistenceRepository({
+  exists: postgresRoomExists,
+  loadActive: getPostgresActiveRooms,
+  save: savePostgresRoom,
+  addMember: addPostgresRoomMember,
+});
