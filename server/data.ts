@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { db } from "./db";
 import { sampleShuffled, shufflePlayers } from "./shuffle";
+import { mergePlayerRows, type PlayerDataRow } from "./player-data";
 import type { PlayerSummary, RoomSettings, Role, IntlFormat } from "@shared/game";
 
 const dataDir = fs.existsSync(path.resolve(process.cwd(), "server/data")) ? path.resolve(process.cwd(), "server/data") : path.resolve(process.cwd(), "data");
