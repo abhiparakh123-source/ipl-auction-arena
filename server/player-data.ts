@@ -45,3 +45,15 @@ export async function loadMergedPlayerRows<T extends Record<string, any>>(
   const { overrides, customs } = await repository.loadPlayerRows();
   return mergePlayerRows(base, overrides, customs);
 }
+
+
+/** Build a complete in-memory player catalogue from a durable repository. */
+export async function loadPlayerCatalogue<T extends Record<string, any>, S extends { id: string }>(
+  base: Record<string, T>,
+  repository: PlayerRowsRepository,
+  summarize: (player: T) => S,
+): Promise<{ players: Record<string, T>; summaries: S[]; summariesById: Record<string, S> }> {
+  const players = await loadMergedPlayerRows(base, repository);
+  const summaries = Object.values(players).map(summarize);
+  return { players, summaries, summariesById: Object.fromEntries(summaries.map((summary) => [summary.id, summary])) };
+}
