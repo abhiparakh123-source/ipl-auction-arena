@@ -181,6 +181,24 @@ export async function deletePostgresVisitor(visitor: string | undefined): Promis
 }
 
 /** Explicitly used by integration tests to verify connectivity before startup. */
+/** Load editable player rows from the durable store for the async player-data bootstrap. */
+export async function getPostgresPlayerRows(): Promise<{
+  overrides: Array<{ pid: string; data: string }>;
+  customs: Array<{ pid: string; data: string }>;
+}> {
+  const client = getClient();
+  const [overridesResult, customsResult] = await Promise.all([
+    client.from("player_overrides").select("pid,data"),
+    client.from("custom_players").select("pid,data"),
+  ]);
+  fail("player overrides lookup", overridesResult.error);
+  fail("custom players lookup", customsResult.error);
+  return {
+    overrides: (overridesResult.data || []) as Array<{ pid: string; data: string }>,
+    customs: (customsResult.data || []) as Array<{ pid: string; data: string }>,
+  };
+}
+
 export async function verifyPostgresReady(): Promise<void> {
   const { error } = await getClient().from("users").select("id", { head: true, count: "exact" }).limit(1);
   fail("readiness check", error);
