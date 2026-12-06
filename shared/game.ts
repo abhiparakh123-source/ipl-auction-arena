@@ -119,7 +119,7 @@ export function fmtCr(n: number | null | undefined) {
 }
 
 // ---------- Modes ----------
-export type IplModeId = "mega" | "mini" | "quick" | "snake" | "snake_reverse" | "custom" | "marquee" | "uncapped" | "legends" | "blind" | "championship" | "ai";
+export type IplModeId = "mega" | "mini" | "quick" | "snake" | "snake_reverse" | "random_draft" | "custom" | "marquee" | "uncapped" | "legends" | "blind" | "championship" | "ai";
 export type IntlFormat = "t20i" | "odi" | "test";
 export type Format = "ipl" | IntlFormat;
 export type IntlPool = "india_now" | "india_all" | "world" | "allstars";
@@ -217,6 +217,12 @@ export const MODES: ModeDef[] = [
     id: "snake_reverse", format: "ipl", name: "Reverse Snake Draft", tagline: "Turn the order around", accent: "#F472B6",
     description: "A serpentine draft that starts from the opposite end of the franchise list. The pick order still reverses every round.",
     mechanics: ["Reverse starting order", "Snake-style order reversal each round", "One player per turn", "Fresh shuffled player pool", "AI / auto-filled picks for unclaimed teams"],
+    defaults: { ruleset: "ipl2025", purse: 100, squadMin: 11, squadMax: 15, overseasMax: 8, rtm: false, bidTimer: 20, introTimer: 0, pool: "active", aiFill: true, marqueeSets: false, unsoldRounds: 0 },
+  },
+  {
+    id: "random_draft", format: "ipl", name: "Random Order Draft", tagline: "Fresh order every round", accent: "#34D399",
+    description: "Build squads without bidding. The player pool is shuffled and the franchise pick order is independently randomized at the start of every round.",
+    mechanics: ["Random franchise order each round", "Fresh shuffled player pool", "One player per turn", "AI / unclaimed franchises auto-pick", "No bidding — draft your squad"],
     defaults: { ruleset: "ipl2025", purse: 100, squadMin: 11, squadMax: 15, overseasMax: 8, rtm: false, bidTimer: 20, introTimer: 0, pool: "active", aiFill: true, marqueeSets: false, unsoldRounds: 0 },
   },
   {
