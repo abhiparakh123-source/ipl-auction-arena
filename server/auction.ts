@@ -386,7 +386,7 @@ export class Room {
     // Respect each franchise AI selection; null explicitly means no AI.
     audit(s.code, userId, "start", { teams: s.teams.map((t) => [t.id, t.ownerId || "ai:" + t.ai]) });
     if (s.universe === "real2026") return this.startReal2026();
-    if (s.mode === "snake") return this.beginDraft();
+    if (s.mode === "snake" || s.mode === "snake_reverse") return this.beginDraft();
     // legends: era-specific ratings
     if (s.mode === "legends" || (s.settings.format && s.settings.format !== "ipl")) {
       s.ratingOverrides = {};
@@ -524,7 +524,7 @@ export class Room {
     const order: string[] = [];
     for (let round = 0; round < s.settings.squadMax; round++) {
       const ids = s.teams.map((t) => t.id);
-      if (round % 2 === 1) ids.reverse();
+      if ((round % 2 === 0) === (s.mode === "snake_reverse")) ids.reverse();
       order.push(...ids);
     }
     s.draftOrder = order;
