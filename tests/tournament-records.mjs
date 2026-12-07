@@ -14,6 +14,7 @@ assert.equal(rows[1].label, "100* (55)");
 assert.equal(rows[2].value, 4969);
 assert.ok(rows.every((r) => r.code === "ROOM01" && r.season === 3 && r.ts === 123 && r.owner === null));
 assert.equal(buildTournamentGameRecords("ROOM01", 3, match, "odi", 123).length, 1);
+assert.equal(buildTournamentGameRecords("ROOM01", 3, match, "t20i", 123).length, 3);
 assert.equal(buildTournamentGameRecords("ROOM01", 3, match, "test", 123).length, 0);
 assert.throws(() => buildTournamentGameRecords("", 1, match), /Invalid tournament game-record identity/);
 assert.throws(() => buildTournamentGameRecords("ROOM01", 0, match), /Invalid tournament game-record identity/);
