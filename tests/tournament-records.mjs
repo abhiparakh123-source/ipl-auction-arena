@@ -3,7 +3,7 @@ import { buildTournamentGameRecords, createTournamentGameRecordRepository } from
 
 const match = { innings: [{
   team: "MI", bowlingTeam: "CSK", runs: 240, wkts: 8,
-  batting: [{ pid: "batter", runs: 100, balls: 55, out: "not out" }, { pid: "small", runs: 89, balls: 40, out: "caught" }],
+  batting: [{ pid: "batter", runs: 100, balls: 55, out: "not out" }, { pid: "small", runs: 89, balls: 40, out: "caught" }, { pid: "unknown", runs: 20, balls: 12, out: null }],
   bowling: [{ pid: "bowler", wkts: 5, runs: 31 }],
 }] };
 const rows = buildTournamentGameRecords("ROOM01", 3, match, "ipl", 123);
