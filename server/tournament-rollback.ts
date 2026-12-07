@@ -7,7 +7,7 @@ export function withTournamentStateRollback<T extends object, R>(
   try {
     return operation();
   } catch (error) {
-    for (const key of Object.keys(state) as Array<keyof T>) delete state[key];
+    for (const key of Object.keys(state)) Reflect.deleteProperty(state, key);
     Object.assign(state, snapshot);
     throw error;
   }
