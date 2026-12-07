@@ -59,3 +59,10 @@ Do not merge or deploy until CI verifies all of the following against PostgreSQL
 
 - Added a tested async tournament-match repository contract and a PostgreSQL adapter using the existing `matches(code, season, n)` composite key. The simulated tournament engine still uses synchronous SQLite for writes and reads; the adapter is groundwork only and is not wired into match simulation yet.
 - Added `server/tournament-records.ts` to build season-record rows from match innings using the existing IPL/ODI/Test thresholds, plus a tested async batch-append contract and a PostgreSQL batch-insert adapter for `game_records`. The existing SQLite tournament engine now uses this shared tested builder and persists each match snapshot plus its generated season-record rows inside one SQLite transaction, preventing a saved match from being left without its corresponding records if a write fails. Match application is also guarded by a rollback helper: if the SQLite transaction fails, the in-memory season state is restored rather than advancing ahead of persisted match data. The PostgreSQL adapter remains groundwork only and is not active at runtime.
+
+
+## IPL player rating methodology
+- Added `server/ipl-career-rating.ts`; IPL player ratings are now recalculated from cumulative career batting and bowling totals across all recorded IPL seasons, rather than trusting a recent-form or precomputed overall field.
+- Batting scores use career strike rate and average with a league-baseline prior; bowling scores use career economy and bowling strike rate with the same small-sample protection. Role determines the overall blend, and career match volume adds only a capped experience adjustment.
+- The `form` field is not used in the career score. Players without IPL career statistics keep their existing fallback ratings; international formats continue using their format-specific ratings.
+- Added regression tests proving recent-form values do not change the career rating, plus role, sample-size and no-IPL-data coverage.
