@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
-import { createTournamentMatchRepository, fromTournamentMatchRow, toTournamentMatchRow } from "../server/tournament-data.ts";
+import { createTournamentMatchRepository, fromTournamentMatchRow, persistTournamentMatchWithRecords, toTournamentMatchRow } from "../server/tournament-data.ts";
 
-const match = { stage: "league", n: 4, winner: "MI", margin: "12 runs", innings: [{ team: "MI", runs: 180 }] };
+const match = {
+  stage: "league", n: 4, winner: "MI", margin: "12 runs",
+  innings: [{
+    team: "MI", bowlingTeam: "CSK", runs: 230, wkts: 4,
+    batting: [{ pid: "p1", runs: 100, balls: 60, out: "not out" }],
+    bowling: [{ pid: "p2", wkts: 4, runs: 30 }],
+  }],
+};
 const row = toTournamentMatchRow("ROOM01", 2, match);
 assert.equal(row.code, "ROOM01");
 assert.equal(row.season, 2);
@@ -26,6 +33,11 @@ assert.deepEqual(saved, row);
 const recordRows = [{ code: "ROOM01", season: 2, kind: "innings", value: 180, pid: "p1", team: "MI", owner: null, label: "180 (90)", ts: 123 }];
 await repository.saveWithRecords("ROOM01", 2, match, recordRows);
 assert.deepEqual(savedWithRecords, { value: row, records: recordRows });
+const count = await persistTournamentMatchWithRecords(repository, "ROOM01", 2, match, "ipl", 456);
+assert.equal(count, 3);
+assert.deepEqual(savedWithRecords.value, row);
+assert.deepEqual(savedWithRecords.records.map((record) => record.kind), ["team_total", "innings", "bowling"]);
+assert.ok(savedWithRecords.records.every((record) => record.code === "ROOM01" && record.season === 2 && record.ts === 456));
 assert.deepEqual(await repository.get("ROOM01", 2, 4), match);
 assert.equal(await repository.get("ROOM01", 2, 5), null);
 const unsupported = createTournamentMatchRepository({
@@ -33,5 +45,12 @@ const unsupported = createTournamentMatchRepository({
   async get() { return null; },
 });
 await assert.rejects(() => unsupported.saveWithRecords("ROOM01", 2, match, []), /not supported/);
+await assert.rejects(() => persistTournamentMatchWithRecords(unsupported, "ROOM01", 2, match), /not supported/);
+const failing = createTournamentMatchRepository({
+  async save() {},
+  async saveWithRecords() { throw new Error("database transaction failed"); },
+  async get() { return null; },
+});
+await assert.rejects(() => persistTournamentMatchWithRecords(failing, "ROOM01", 2, match), /database transaction failed/);
 
 console.log("Tournament match persistence tests passed.");
