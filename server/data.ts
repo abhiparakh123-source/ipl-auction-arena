@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { db } from "./db";
 import { sampleShuffled, shufflePlayers } from "./shuffle";
+import { applyIplCareerRating } from "./ipl-career-rating";
 import { loadPlayerCatalogue, mergePlayerRows, type PlayerDataRow, type PlayerRowsRepository } from "./player-data";
 import type { PlayerSummary, RoomSettings, Role, IntlFormat } from "@shared/game";
 
@@ -13,7 +14,7 @@ export const BASELINE = JSON.parse(fs.readFileSync(path.join(dataDir, "baseline.
 
 export type FullPlayer = any;
 const BASE: Record<string, FullPlayer> = {};
-for (const p of raw.players) BASE[p.id] = p;
+for (const p of raw.players) BASE[p.id] = applyIplCareerRating(p);
 
 // ---------- International (T20I / ODI / Test) data: Cricsheet ball-by-ball, full members ----------
 const intlRaw = JSON.parse(fs.readFileSync(path.join(dataDir, "intl.json"), "utf8"));
