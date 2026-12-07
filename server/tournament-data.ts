@@ -1,4 +1,5 @@
-import type { TournamentGameRecord } from "./tournament-records";
+import { buildTournamentGameRecords, type TournamentGameRecord, type TournamentRecordMatch } from "./tournament-records";
+import type { Format } from "@shared/game";
 
 export interface TournamentMatchSnapshot {
   stage: string;
@@ -52,4 +53,22 @@ export function createTournamentMatchRepository(operations: TournamentMatchOpera
       return row ? fromTournamentMatchRow<T>(row) : null;
     },
   };
+}
+
+
+/**
+ * Build the season-record rows from the same match snapshot and persist both
+ * through the repository's single atomic operation.
+ */
+export async function persistTournamentMatchWithRecords(
+  repository: Pick<ReturnType<typeof createTournamentMatchRepository>, "saveWithRecords">,
+  code: string,
+  season: number,
+  match: TournamentMatchSnapshot & TournamentRecordMatch,
+  format: Format = "ipl",
+  ts = Date.now(),
+): Promise<number> {
+  const records = buildTournamentGameRecords(code, season, match, format, ts);
+  await repository.saveWithRecords(code, season, match, records);
+  return records.length;
 }
