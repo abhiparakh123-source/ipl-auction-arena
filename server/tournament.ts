@@ -4,6 +4,7 @@ import { simulateMatch, stripCommentary, type Lineup, type MatchResult } from ".
 import { getSummary } from "./data";
 import { ageOn, FRANCHISE_BY_ID, FORMATS, type Pitch, type Format } from "@shared/game";
 import { buildTournamentGameRecords } from "./tournament-records";
+import { withTournamentStateRollback } from "./tournament-rollback";
 
 db.exec(`CREATE TABLE IF NOT EXISTS matches (code TEXT NOT NULL, season INTEGER NOT NULL, n INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY(code, season, n));
 CREATE TABLE IF NOT EXISTS game_records (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT, season INTEGER, kind TEXT, value REAL, pid TEXT, team TEXT, owner TEXT, label TEXT, ts INTEGER);`);
@@ -143,14 +144,17 @@ export function playNext(code: string, seasonNo: number, s: Season, lineupFor: L
     // Drawn/tied knockout: the higher-placed side (listed first) advances, as in a drawn Test final.
     m.winner = f.home; m.margin = `${m.margin}. ${f.home} advance as the higher-placed side`;
   }
-  applyResult(s, f, m);
-  // Keep the match snapshot and its season-record rows consistent if either write fails.
-  const persistMatchAndRecords = db.transaction(() => {
-    db.prepare("INSERT OR REPLACE INTO matches (code, season, n, data) VALUES (?,?,?,?)")
-      .run(code, seasonNo, f.n, JSON.stringify({ ...m, stage: f.stage, n: f.n }));
-    records(code, seasonNo, m, fmtOf(s));
+  // Roll back in-memory season mutations if the atomic database write fails.
+  withTournamentStateRollback(s, () => {
+    applyResult(s, f, m);
+    // Keep the match snapshot and its season-record rows consistent.
+    const persistMatchAndRecords = db.transaction(() => {
+      db.prepare("INSERT OR REPLACE INTO matches (code, season, n, data) VALUES (?,?,?,?)")
+        .run(code, seasonNo, f.n, JSON.stringify({ ...m, stage: f.stage, n: f.n }));
+      records(code, seasonNo, m, fmtOf(s));
+    });
+    persistMatchAndRecords();
   });
-  persistMatchAndRecords();
   s.nextMatch = f.n + 1;
   if (!s.fixtures.some((x) => !x.result)) {
     if (s.status === "league") addPlayoffs(s);
