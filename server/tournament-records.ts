@@ -1,4 +1,6 @@
-export type TournamentRecordFormat = "ipl" | "odi" | "test";
+import type { Format } from "@shared/game";
+
+export type TournamentRecordFormat = Format;
 
 export interface TournamentRecordInnings {
   team: string;
