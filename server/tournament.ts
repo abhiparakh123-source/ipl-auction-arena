@@ -144,8 +144,13 @@ export function playNext(code: string, seasonNo: number, s: Season, lineupFor: L
     m.winner = f.home; m.margin = `${m.margin}. ${f.home} advance as the higher-placed side`;
   }
   applyResult(s, f, m);
-  db.prepare("INSERT OR REPLACE INTO matches (code, season, n, data) VALUES (?,?,?,?)").run(code, seasonNo, f.n, JSON.stringify({ ...m, stage: f.stage, n: f.n }));
-  records(code, seasonNo, m, fmtOf(s));
+  // Keep the match snapshot and its season-record rows consistent if either write fails.
+  const persistMatchAndRecords = db.transaction(() => {
+    db.prepare("INSERT OR REPLACE INTO matches (code, season, n, data) VALUES (?,?,?,?)")
+      .run(code, seasonNo, f.n, JSON.stringify({ ...m, stage: f.stage, n: f.n }));
+    records(code, seasonNo, m, fmtOf(s));
+  });
+  persistMatchAndRecords();
   s.nextMatch = f.n + 1;
   if (!s.fixtures.some((x) => !x.result)) {
     if (s.status === "league") addPlayoffs(s);
