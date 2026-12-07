@@ -1,3 +1,7 @@
+-- The backend-only service role is the only database role allowed to access application data.
+GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO service_role;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO service_role;
+
 -- Atomically persist one simulated tournament match and all records derived from it.
 -- Supabase's PostgREST call to this function runs as one PostgreSQL transaction.
 CREATE OR REPLACE FUNCTION public.save_tournament_match_and_records(
