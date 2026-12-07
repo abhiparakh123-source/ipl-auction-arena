@@ -40,10 +40,12 @@ jobs:
         run: |
           psql -v ON_ERROR_STOP=1 -c "CREATE ROLE anon NOLOGIN"
           psql -v ON_ERROR_STOP=1 -c "CREATE ROLE authenticated NOLOGIN"
+          psql -v ON_ERROR_STOP=1 -c "CREATE ROLE service_role NOLOGIN BYPASSRLS"
       - name: Apply initial schema and privilege hardening
         run: |
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261121061209_initial_ipl_arena_schema.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261121061726_revoke_browser_role_table_privileges.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261207000000_atomic_tournament_match_records.sql
       - name: Verify tables, row-level security and browser-role isolation
         run: |
           psql -v ON_ERROR_STOP=1 <<'SQL'
@@ -82,6 +84,13 @@ jobs:
               AND privilege_type IN ('SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER');
             IF browser_grants <> 0 THEN
               RAISE EXCEPTION 'Browser roles unexpectedly have % table grants', browser_grants;
+            END IF;
+            IF has_function_privilege('anon', 'public.save_tournament_match_and_records(text,integer,integer,text,jsonb)', 'EXECUTE')
+              OR has_function_privilege('authenticated', 'public.save_tournament_match_and_records(text,integer,integer,text,jsonb)', 'EXECUTE') THEN
+              RAISE EXCEPTION 'Browser roles unexpectedly can execute the atomic tournament writer';
+            END IF;
+            IF NOT has_function_privilege('service_role', 'public.save_tournament_match_and_records(text,integer,integer,text,jsonb)', 'EXECUTE') THEN
+              RAISE EXCEPTION 'Service role cannot execute the atomic tournament writer';
             END IF;
           END $$;
           SQL
