@@ -66,3 +66,9 @@ Do not merge or deploy until CI verifies all of the following against PostgreSQL
 - Batting scores use career strike rate and average with a league-baseline prior; bowling scores use career economy and bowling strike rate with the same small-sample protection. Role determines the overall blend, and career match volume adds only a capped experience adjustment.
 - The `form` field is not used in the career score. Players without IPL career statistics keep their existing fallback ratings; international formats continue using their format-specific ratings.
 - Added regression tests proving recent-form values do not change the career rating, plus role, sample-size and no-IPL-data coverage.
+
+### Async tournament execution adapter (December 7, 2026)
+- `playNextWithRepository` provides an awaitable tournament simulation path for an injected match repository. It applies the simulated result, awaits atomic match-plus-record persistence, and advances the season only after the save succeeds.
+- `withTournamentStateRollbackAsync` restores the season snapshot when the durable write rejects; regression tests cover both rollback and successful completion.
+- Supabase's `save_tournament_match_and_records` RPC persists the match snapshot and all derived `game_records` rows in one PostgreSQL transaction. The function is executable only by `service_role`; CI verifies browser-role denial.
+- This is an integration seam, not the production cutover: current HTTP routes and tournament callers still use the synchronous SQLite engine. Do not activate PostgreSQL as the default until startup, routes, WebSocket, room, player, and tournament read/write flows are migrated and end-to-end tested.
