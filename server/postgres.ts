@@ -390,6 +390,20 @@ async function savePostgresTournamentMatch(row: { code: string; season: number; 
   fail("tournament match save", error);
 }
 
+async function savePostgresTournamentMatchWithRecords(
+  row: { code: string; season: number; n: number; data: string },
+  records: TournamentGameRecord[],
+): Promise<void> {
+  const { error } = await getClient().rpc("save_tournament_match_and_records", {
+    p_code: row.code,
+    p_season: row.season,
+    p_n: row.n,
+    p_data: row.data,
+    p_records: records,
+  });
+  fail("atomic tournament match and records save", error);
+}
+
 /** Read one persisted simulated match result. */
 async function getPostgresTournamentMatch(code: string, season: number, n: number) {
   const { data, error } = await getClient().from("matches")
@@ -402,6 +416,7 @@ async function getPostgresTournamentMatch(code: string, season: number, n: numbe
 /** Ready-to-inject durable match repository; tournament runtime remains SQLite until async cutover. */
 export const postgresTournamentMatchRepository = createTournamentMatchRepository({
   save: savePostgresTournamentMatch,
+  saveWithRecords: savePostgresTournamentMatchWithRecords,
   get: getPostgresTournamentMatch,
 });
 
