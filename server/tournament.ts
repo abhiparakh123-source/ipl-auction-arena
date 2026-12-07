@@ -4,7 +4,8 @@ import { simulateMatch, stripCommentary, type Lineup, type MatchResult } from ".
 import { getSummary } from "./data";
 import { ageOn, FRANCHISE_BY_ID, FORMATS, type Pitch, type Format } from "@shared/game";
 import { buildTournamentGameRecords } from "./tournament-records";
-import { withTournamentStateRollback } from "./tournament-rollback";
+import { withTournamentStateRollback, withTournamentStateRollbackAsync } from "./tournament-rollback";
+import { persistTournamentMatchWithRecords, createTournamentMatchRepository } from "./tournament-data";
 
 db.exec(`CREATE TABLE IF NOT EXISTS matches (code TEXT NOT NULL, season INTEGER NOT NULL, n INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY(code, season, n));
 CREATE TABLE IF NOT EXISTS game_records (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT, season INTEGER, kind TEXT, value REAL, pid TEXT, team TEXT, owner TEXT, label TEXT, ts INTEGER);`);
@@ -128,6 +129,51 @@ function progressPlayoffs(s: Season) {
 }
 
 export type LineupFor = (team: string) => Lineup;
+
+/**
+ * Async tournament execution path for durable stores. It keeps the existing
+ * synchronous SQLite path intact until application startup and route callers
+ * are migrated to await this repository-backed method.
+ */
+export async function playNextWithRepository(
+  code: string,
+  seasonNo: number,
+  s: Season,
+  lineupFor: LineupFor,
+  repository: ReturnType<typeof createTournamentMatchRepository>,
+  style: any = "pro",
+): Promise<{ fixture: Fixture; match: MatchResult } | null> {
+  if (s.status === "complete") return null;
+  const f = s.fixtures.find((x) => !x.result);
+  if (!f) {
+    if (s.status === "league") { addPlayoffs(s); return playNextWithRepository(code, seasonNo, s, lineupFor, repository, style); }
+    progressPlayoffs(s);
+    if ((s.status as string) === "complete") return null;
+    return playNextWithRepository(code, seasonNo, s, lineupFor, repository, style);
+  }
+  const seed = hash(`${code}:${seasonNo}:${f.n}`);
+  const m = simulateMatch(lineupFor(f.home), lineupFor(f.away), { venue: f.venue, pitch: s.pitch, seed, style, format: fmtOf(s) });
+  if (f.stage !== "league" && !m.winner) {
+    m.winner = f.home;
+    m.margin = `${m.margin}. ${f.home} advance as the higher-placed side`;
+  }
+  await withTournamentStateRollbackAsync(s, async () => {
+    applyResult(s, f, m);
+    await persistTournamentMatchWithRecords(
+      repository,
+      code,
+      seasonNo,
+      { ...m, stage: f.stage, n: f.n },
+      fmtOf(s),
+    );
+  });
+  s.nextMatch = f.n + 1;
+  if (!s.fixtures.some((x) => !x.result)) {
+    if (s.status === "league") addPlayoffs(s);
+    else progressPlayoffs(s);
+  }
+  return { fixture: f, match: stripCommentary(m) };
+}
 
 export function playNext(code: string, seasonNo: number, s: Season, lineupFor: LineupFor, style: any = "pro"): { fixture: Fixture; match: MatchResult } | null {
   if (s.status === "complete") return null;
