@@ -54,7 +54,7 @@ jobs:
             'CI_ATOMIC_OK', 1, 1, '{"stage":"league","n":1}',
             '[{"code":"CI_ATOMIC_OK","season":1,"kind":"innings","value":100,"pid":"p1","team":"MI","owner":null,"label":"100 (60)","ts":123}]'::jsonb
           );
-          DO $
+          DO $do$
           BEGIN
             IF NOT EXISTS (SELECT 1 FROM public.matches WHERE code='CI_ATOMIC_OK' AND season=1 AND n=1) THEN
               RAISE EXCEPTION 'Atomic writer did not save its match snapshot';
@@ -62,8 +62,8 @@ jobs:
             IF NOT EXISTS (SELECT 1 FROM public.game_records WHERE code='CI_ATOMIC_OK' AND season=1 AND kind='innings') THEN
               RAISE EXCEPTION 'Atomic writer did not save its derived game record';
             END IF;
-          END $;
-          DO $
+          END $do$;
+          DO $do$
           BEGIN
             BEGIN
               PERFORM public.save_tournament_match_and_records(
@@ -77,9 +77,9 @@ jobs:
             IF EXISTS (SELECT 1 FROM public.matches WHERE code='CI_ATOMIC_ROLLBACK') THEN
               RAISE EXCEPTION 'Match snapshot was not rolled back after record insertion failed';
             END IF;
-          END $;
+          END $do$;
           RESET ROLE;
-          DO $
+          DO $do$
           DECLARE
             expected_tables integer := 18;
             actual_tables integer;
