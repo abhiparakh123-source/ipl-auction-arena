@@ -47,4 +47,28 @@ const tinySample = calculateIplCareerRatings({
 });
 assert.ok(tinySample && tinySample.overall < 70, "small samples are regressed toward baseline");
 
+
+import fs from "node:fs";
+import path from "node:path";
+
+const playersPath = path.resolve(process.cwd(), "server/data/players.json");
+const dataset = JSON.parse(fs.readFileSync(playersPath, "utf8"));
+let audited = 0;
+for (const player of dataset.players) {
+  const career = calculateIplCareerRatings(player);
+  if (!player.ipl || player.ipl.matches <= 0) {
+    assert.equal(career, null, `${player.name}: no IPL career should keep fallback ratings`);
+    continue;
+  }
+  assert.ok(career, `${player.name}: IPL career should produce a rating`);
+  for (const key of ["bat", "bowl", "overall"]) {
+    assert.ok(Number.isFinite(career[key]), `${player.name}: ${key} rating must be finite`);
+    assert.ok(career[key] >= 20 && career[key] <= 99, `${player.name}: ${key} rating must be within bounds`);
+  }
+  assert.equal(career.form, null, `${player.name}: recent form must not affect career rating`);
+  audited++;
+}
+assert.ok(audited > 700, "the full IPL player dataset should be audited");
+console.log(`Audited career ratings for ${audited} IPL players.`);
+
 console.log("IPL career rating tests passed.");
