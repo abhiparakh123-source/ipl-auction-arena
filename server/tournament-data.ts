@@ -1,3 +1,5 @@
+import type { TournamentGameRecord } from "./tournament-records";
+
 export interface TournamentMatchSnapshot {
   stage: string;
   n: number;
@@ -32,6 +34,7 @@ export function fromTournamentMatchRow<T extends TournamentMatchSnapshot>(row: T
 
 export interface TournamentMatchOperations {
   save(row: TournamentMatchRow): Promise<void>;
+  saveWithRecords?(row: TournamentMatchRow, records: TournamentGameRecord[]): Promise<void>;
   get(code: string, season: number, n: number): Promise<TournamentMatchRow | null>;
 }
 
@@ -40,6 +43,10 @@ export function createTournamentMatchRepository(operations: TournamentMatchOpera
   return {
     save: async (code: string, season: number, match: TournamentMatchSnapshot) =>
       operations.save(toTournamentMatchRow(code, season, match)),
+    saveWithRecords: async (code: string, season: number, match: TournamentMatchSnapshot, records: TournamentGameRecord[]) => {
+      if (!operations.saveWithRecords) throw new Error("Atomic tournament persistence is not supported by this repository");
+      await operations.saveWithRecords(toTournamentMatchRow(code, season, match), records);
+    },
     get: async <T extends TournamentMatchSnapshot>(code: string, season: number, n: number): Promise<T | null> => {
       const row = await operations.get(code, season, n);
       return row ? fromTournamentMatchRow<T>(row) : null;
