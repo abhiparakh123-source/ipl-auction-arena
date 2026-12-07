@@ -5,7 +5,7 @@ export interface TournamentRecordInnings {
   bowlingTeam: string;
   runs: number;
   wkts: number;
-  batting: Array<{ pid: string; runs: number; balls: number; out: string }>;
+  batting: Array<{ pid: string; runs: number; balls: number; out: string | null }>;
   bowling: Array<{ pid: string; wkts: number; runs: number }>;
 }
 
