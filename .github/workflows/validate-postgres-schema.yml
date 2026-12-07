@@ -49,7 +49,37 @@ jobs:
       - name: Verify tables, row-level security and browser-role isolation
         run: |
           psql -v ON_ERROR_STOP=1 <<'SQL'
-          DO $$
+          SET ROLE service_role;
+          SELECT public.save_tournament_match_and_records(
+            'CI_ATOMIC_OK', 1, 1, '{"stage":"league","n":1}',
+            '[{"code":"CI_ATOMIC_OK","season":1,"kind":"innings","value":100,"pid":"p1","team":"MI","owner":null,"label":"100 (60)","ts":123}]'::jsonb
+          );
+          DO $
+          BEGIN
+            IF NOT EXISTS (SELECT 1 FROM public.matches WHERE code='CI_ATOMIC_OK' AND season=1 AND n=1) THEN
+              RAISE EXCEPTION 'Atomic writer did not save its match snapshot';
+            END IF;
+            IF NOT EXISTS (SELECT 1 FROM public.game_records WHERE code='CI_ATOMIC_OK' AND season=1 AND kind='innings') THEN
+              RAISE EXCEPTION 'Atomic writer did not save its derived game record';
+            END IF;
+          END $;
+          DO $
+          BEGIN
+            BEGIN
+              PERFORM public.save_tournament_match_and_records(
+                'CI_ATOMIC_ROLLBACK', 1, 2, '{"stage":"league","n":2}',
+                '[{"code":"CI_ATOMIC_ROLLBACK","season":1,"kind":"innings","value":"not-a-number","ts":123}]'::jsonb
+              );
+              RAISE EXCEPTION 'Expected malformed record insertion to fail';
+            EXCEPTION WHEN invalid_text_representation THEN
+              NULL;
+            END;
+            IF EXISTS (SELECT 1 FROM public.matches WHERE code='CI_ATOMIC_ROLLBACK') THEN
+              RAISE EXCEPTION 'Match snapshot was not rolled back after record insertion failed';
+            END IF;
+          END $;
+          RESET ROLE;
+          DO $
           DECLARE
             expected_tables integer := 18;
             actual_tables integer;
