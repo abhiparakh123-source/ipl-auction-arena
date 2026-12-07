@@ -122,5 +122,5 @@ jobs:
             IF NOT has_function_privilege('service_role', 'public.save_tournament_match_and_records(text,integer,integer,text,jsonb)', 'EXECUTE') THEN
               RAISE EXCEPTION 'Service role cannot execute the atomic tournament writer';
             END IF;
-          END $$;
+          END $do$;
           SQL
