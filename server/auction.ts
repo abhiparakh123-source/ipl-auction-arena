@@ -116,7 +116,7 @@ export async function loadRoomsFromRepository(repository: Pick<RoomPersistenceOp
   let loaded = 0;
   for (const state of restored.rooms) {
     try {
-      const room = new Room(state);
+      const room = new Room(state, repository);
       rooms.set(state.code, room);
       room.recover();
       loaded++;
@@ -150,7 +150,19 @@ export class Room {
   hostAwayTimer: NodeJS.Timeout | null = null;
   updated = Date.now();
 
-  constructor(s: RoomState) { this.s = s; }
+  private readonly persistenceRepository?: Pick<RoomPersistenceOperations, "save" | "addMember">;
+  private persistenceQueue: Promise<void> = Promise.resolve();
+
+  constructor(s: RoomState, persistenceRepository?: Pick<RoomPersistenceOperations, "save" | "addMember">) {
+    this.s = s;
+    this.persistenceRepository = persistenceRepository;
+  }
+
+  private enqueuePersistence(operation: () => Promise<void>, label: string) {
+    this.persistenceQueue = this.persistenceQueue.then(operation).catch((error) => {
+      console.error("Room " + label + " failed for " + this.s.code, error);
+    });
+  }
 
   // ---------- helpers ----------
   get rules() { const s = this.s.settings; return { squadMin: s.squadMin, squadMax: s.squadMax, overseasMax: s.overseasMax, purse: s.purse, reserveRule: s.reserveRule }; }
@@ -204,6 +216,13 @@ export class Room {
   persist(sync = false) {
     void sync;
     const s = this.s;
+    if (this.persistenceRepository) {
+      // Capture an immutable snapshot now; serialize writes so older saves cannot overtake newer ones.
+      const snapshot = JSON.parse(JSON.stringify(s)) as RoomState;
+      const updated = Date.now();
+      this.enqueuePersistence(() => this.persistenceRepository!.save(snapshot, updated), "snapshot save");
+      return;
+    }
     db.prepare("INSERT OR REPLACE INTO rooms (code, state, updated, host_id, mode, public, status, name) VALUES (?,?,?,?,?,?,?,?)").run(s.code, JSON.stringify(s), Date.now(), s.hostId, s.mode, s.settings.isPublic ? 1 : 0, s.status, s.name);
   }
 
@@ -240,7 +259,11 @@ export class Room {
     if (this.s.members.some((m) => m.userId === userId)) return;
     const u = getUser(userId);
     this.s.members.push({ userId, username: u?.username || "Guest", teamId: null, role: "spectator", online: false, ready: false, lastSeen: Date.now() });
-    db.prepare("INSERT OR IGNORE INTO room_members (code, user_id) VALUES (?,?)").run(this.s.code, userId);
+    if (this.persistenceRepository) {
+      this.enqueuePersistence(() => this.persistenceRepository!.addMember(this.s.code, userId), "membership save");
+    } else {
+      db.prepare("INSERT OR IGNORE INTO room_members (code, user_id) VALUES (?,?)").run(this.s.code, userId);
+    }
   }
   broadcast() { for (const uidd of this.sockets.keys()) this.sendTo(uidd); }
   sendTo(userId: string) {
