@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createRoomPersistenceQueue, createRoomPersistenceRepository, restoreRoomStorageRows, toRoomStorageRow } from "../server/room-data.ts";
+import { createRoomPersistenceQueue, createRoomPersistenceRepository, persistNewRoom, restoreRoomStorageRows, toRoomStorageRow } from "../server/room-data.ts";
 
 const state = {
   code: "ABC234",
@@ -61,6 +61,20 @@ assert.deepEqual(operations, [
   "save:ABC234:88",
   "member:ABC234:guest-2",
 ]);
+
+const initialWrites = [];
+await persistNewRoom({
+  async save(savedState) { initialWrites.push("save:" + savedState.code); },
+  async addMember(code, userId) { initialWrites.push("member:" + code + ":" + userId); },
+}, state, "host-1", 77);
+assert.deepEqual(initialWrites, ["save:ABC234", "member:ABC234:host-1"], "room snapshot must be saved before its host membership");
+
+const failedInitialWrites = [];
+await assert.rejects(() => persistNewRoom({
+  async save() { failedInitialWrites.push("save"); throw new Error("snapshot unavailable"); },
+  async addMember() { failedInitialWrites.push("member"); },
+}, state, "host-1"), /snapshot unavailable/);
+assert.deepEqual(failedInitialWrites, ["save"], "host membership must not be written when the room snapshot fails");
 
 const writeOrder = [];
 const queueErrors = [];
