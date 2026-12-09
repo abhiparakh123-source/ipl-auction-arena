@@ -2,7 +2,7 @@
 import type { WebSocket } from "ws";
 import { db, audit, uid, getUser, grantAchievement, addXp } from "./db";
 import { shufflePlayers } from "./shuffle";
-import { restoreRoomStorageRows, type RoomPersistenceOperations } from "./room-data";
+import { createRoomPersistenceQueue, restoreRoomStorageRows, type RoomPersistenceOperations } from "./room-data";
 import { buildDraftOrder } from './draft';
 import { buildPool, getSummary, getPlayer, mini2026Retained, MINI_2026_PURSE, eraRating, allSummaries, intlOverride } from "./data";
 import {
@@ -151,7 +151,9 @@ export class Room {
   updated = Date.now();
 
   private readonly persistenceRepository?: Pick<RoomPersistenceOperations, "save" | "addMember">;
-  private persistenceQueue: Promise<void> = Promise.resolve();
+  private readonly persistenceQueue = createRoomPersistenceQueue((error, label) => {
+    console.error("Room " + label + " failed for " + this.s.code, error);
+  });
 
   constructor(s: RoomState, persistenceRepository?: Pick<RoomPersistenceOperations, "save" | "addMember">) {
     this.s = s;
@@ -159,9 +161,7 @@ export class Room {
   }
 
   private enqueuePersistence(operation: () => Promise<void>, label: string) {
-    this.persistenceQueue = this.persistenceQueue.then(operation).catch((error) => {
-      console.error("Room " + label + " failed for " + this.s.code, error);
-    });
+    void this.persistenceQueue.enqueue(operation, label);
   }
 
   // ---------- helpers ----------
