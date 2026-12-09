@@ -86,3 +86,22 @@ export function createRoomPersistenceRepository(operations: RoomPersistenceOpera
     addMember: (code: string, userId: string) => operations.addMember(code, userId),
   };
 }
+
+
+/** Serialize asynchronous room writes so a slow earlier save cannot overwrite a newer snapshot. */
+export function createRoomPersistenceQueue(
+  onError: (error: unknown, label: string) => void = () => undefined,
+) {
+  let tail: Promise<void> = Promise.resolve();
+  return {
+    enqueue(operation: () => Promise<void>, label: string): Promise<void> {
+      tail = tail.then(operation).catch((error) => {
+        onError(error, label);
+      });
+      return tail;
+    },
+    flush(): Promise<void> {
+      return tail;
+    },
+  };
+}
