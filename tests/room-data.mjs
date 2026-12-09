@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createRoomPersistenceQueue, createRoomPersistenceRepository, persistNewRoom, restoreRoomStorageRows, toRoomStorageRow } from "../server/room-data.ts";
+import { createRoomPersistenceQueue, createRoomPersistenceRepository, persistNewRoom, persistRoomMemberJoin, restoreRoomStorageRows, toRoomStorageRow } from "../server/room-data.ts";
 
 const state = {
   code: "ABC234",
@@ -76,7 +76,19 @@ await assert.rejects(() => persistNewRoom({
 }, state, "host-1"), /snapshot unavailable/);
 assert.deepEqual(failedInitialWrites, ["save"], "host membership must not be written when the room snapshot fails");
 
-const writeOrder = [];
+
+const joinWrites = [];
+const joinQueue = createRoomPersistenceQueue();
+const joiningState = { ...state, members: [...state.members, { userId: "guest-3", online: false }] };
+await persistRoomMemberJoin(joinQueue, {
+  async addMember(code, userId) { joinWrites.push("member:" + code + ":" + userId); },
+  async save(snapshot, updated) { joinWrites.push("save:" + snapshot.code + ":" + snapshot.members.length + ":" + updated); },
+}, joiningState, "guest-3", 99);
+assert.deepEqual(joinWrites, ["member:ABC234:guest-3", "save:ABC234:3:99"], "join relation must be durable before a snapshot containing that member");
+joiningState.members.push({ userId: "later-change", online: false });
+await joinQueue.flush();
+assert.equal(joinWrites[1], "save:ABC234:3:99", "queued snapshot must be immutable after scheduling");
+\nconst writeOrder = [];
 const queueErrors = [];
 const queue = createRoomPersistenceQueue((error, label) => queueErrors.push({ error, label }));
 let releaseFirst;
