@@ -88,7 +88,8 @@ assert.deepEqual(joinWrites, ["member:ABC234:guest-3", "save:ABC234:3:99"], "joi
 joiningState.members.push({ userId: "later-change", online: false });
 await joinQueue.flush();
 assert.equal(joinWrites[1], "save:ABC234:3:99", "queued snapshot must be immutable after scheduling");
-\nconst writeOrder = [];
+
+const writeOrder = [];
 const queueErrors = [];
 const queue = createRoomPersistenceQueue((error, label) => queueErrors.push({ error, label }));
 let releaseFirst;
