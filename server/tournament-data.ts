@@ -45,7 +45,7 @@ export function fromTournamentMatchRow<T extends TournamentMatchSnapshot>(row: T
 }
 
 export interface TournamentMatchRpcClient {
-  rpc(name: string, args: Record<string, unknown>): Promise<{ error: unknown | null }>;
+  rpc(name: string, args: Record<string, unknown>): PromiseLike<{ error: unknown | null }>;
 }
 
 /** Create the atomic Supabase RPC writer without coupling its contract to a live client. */
