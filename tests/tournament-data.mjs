@@ -43,6 +43,11 @@ assert.deepEqual(savedWithRecords.records.map((record) => record.kind), ["team_t
 assert.ok(savedWithRecords.records.every((record) => record.code === "ROOM01" && record.season === 2 && record.ts === 456));
 assert.deepEqual(await repository.get("ROOM01", 2, 4), match);
 assert.equal(await repository.get("ROOM01", 2, 5), null);
+const mismatched = createTournamentMatchRepository({
+  async save() {},
+  async get() { return { ...row, code: "OTHER01" }; },
+});
+await assert.rejects(() => mismatched.get("ROOM01", 2, 4), /different match identity/);
 const unsupported = createTournamentMatchRepository({
   async save() {},
   async get() { return null; },
