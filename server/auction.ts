@@ -2,7 +2,7 @@
 import type { WebSocket } from "ws";
 import { db, audit, uid, getUser, grantAchievement, addXp } from "./db";
 import { shufflePlayers } from "./shuffle";
-import { createRoomPersistenceQueue, restoreRoomStorageRows, type RoomPersistenceOperations } from "./room-data";
+import { createRoomPersistenceQueue, persistNewRoom, restoreRoomStorageRows, type RoomPersistenceOperations } from "./room-data";
 import { buildDraftOrder } from './draft';
 import { buildPool, getSummary, getPlayer, mini2026Retained, MINI_2026_PURSE, eraRating, allSummaries, intlOverride } from "./data";
 import {
@@ -123,11 +123,10 @@ export async function createRoomFromRepository(
     userId: hostId, username: host?.username || "Guest", teamId: null,
     role: "spectator", online: false, ready: false, lastSeen: Date.now(),
   });
+  // Do not publish the room in memory until both durable rows have been written.
+  await persistNewRoom(repository, room.s, hostId);
   rooms.set(code, room);
   audit(code, hostId, "create", { mode, settings, universe });
-  room.persist(true);
-  await room.flushPersistence();
-  await repository.addMember(code, hostId);
   return room;
 }
 
