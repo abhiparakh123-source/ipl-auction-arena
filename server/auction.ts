@@ -95,6 +95,38 @@ export function createRoom(hostId: string, mode: ModeId, patch: Partial<RoomSett
   return r;
 }
 
+/** Create and durably save a room using an async repository (for the PostgreSQL cutover). */
+export async function createRoomFromRepository(
+  repository: Pick<RoomPersistenceOperations, "exists" | "save" | "addMember">,
+  hostId: string,
+  mode: ModeId,
+  patch: Partial<RoomSettings> = {},
+  name?: string,
+  universe: "auction" | "real2026" = "auction",
+): Promise<Room> {
+  let code = "";
+  do {
+    code = Array.from({ length: 6 }, () => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[Math.floor(Math.random() * 32)]).join("");
+  } while (rooms.has(code) || await repository.exists(code));
+  const settings = sanitizeSettings(mode, patch);
+  const host = getUser(hostId);
+  const state: RoomState = {
+    code,
+    name: (name || `${host?.username || "Host"}'s ${universe === "real2026" ? "IPL 2026 Season" : MODE_BY_ID[mode].name}`).slice(0, 60),
+    hostId, mode, settings, status: "lobby", createdAt: Date.now(),
+    teams: [], members: [], pool: [], lot: null, lotSeq: 0, paused: false, sales: [], bidLog: [], news: [], chat: [],
+    round: 1, seasonNo: 1, season: null, history: [], trades: [], universe, ratingOverrides: {}, version: 1,
+  };
+  const room = new Room(state, repository);
+  room.buildTeams();
+  rooms.set(code, room);
+  room.join(hostId);
+  audit(code, hostId, "create", { mode, settings, universe });
+  room.persist(true);
+  await room.flushPersistence();
+  return room;
+}
+
 export function loadRooms() {
   const rows = db.prepare("SELECT code, state FROM rooms WHERE status != 'archived'").all() as { code: string; state: string }[];
   for (const row of rows) {
@@ -162,6 +194,11 @@ export class Room {
 
   private enqueuePersistence(operation: () => Promise<void>, label: string) {
     void this.persistenceQueue.enqueue(operation, label);
+  }
+
+  /** Wait until all queued durable writes for this room have settled. */
+  async flushPersistence(): Promise<void> {
+    await this.persistenceQueue.flush();
   }
 
   // ---------- helpers ----------
