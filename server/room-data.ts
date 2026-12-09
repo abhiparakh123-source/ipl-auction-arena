@@ -95,10 +95,15 @@ export function createRoomPersistenceQueue(
   let tail: Promise<void> = Promise.resolve();
   return {
     enqueue(operation: () => Promise<void>, label: string): Promise<void> {
-      tail = tail.then(operation).catch((error) => {
-        onError(error, label);
-      });
+      const result = tail.then(operation);
+      tail = result.catch((error) => { onError(error, label); });
       return tail;
+    },
+    /** Await an individual write's result while keeping the shared queue usable after failure. */
+    enqueueStrict(operation: () => Promise<void>, label: string): Promise<void> {
+      const result = tail.then(operation);
+      tail = result.catch((error) => { onError(error, label); });
+      return result;
     },
     flush(): Promise<void> {
       return tail;
@@ -121,13 +126,13 @@ export async function persistNewRoom(
 
 /** Queue a joined member relation before the matching embedded room snapshot. */
 export async function persistRoomMemberJoin(
-  queue: Pick<ReturnType<typeof createRoomPersistenceQueue>, "enqueue">,
+  queue: Pick<ReturnType<typeof createRoomPersistenceQueue>, "enqueueStrict">,
   repository: Pick<RoomPersistenceOperations, "save" | "addMember">,
   state: RoomStorageState,
   userId: string,
   updated = Date.now(),
 ): Promise<void> {
   const snapshot = JSON.parse(JSON.stringify(state)) as RoomStorageState;
-  await queue.enqueue(() => repository.addMember(snapshot.code, userId), "membership save");
-  await queue.enqueue(() => repository.save(snapshot, updated), "snapshot save");
+  await queue.enqueueStrict(() => repository.addMember(snapshot.code, userId), "membership save");
+  await queue.enqueueStrict(() => repository.save(snapshot, updated), "snapshot save");
 }
