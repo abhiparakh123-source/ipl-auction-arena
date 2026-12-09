@@ -17,7 +17,10 @@ assert.deepEqual(fromTournamentMatchRow(row), match);
 assert.throws(() => toTournamentMatchRow("", 1, match), /Invalid tournament match identity/);
 assert.throws(() => toTournamentMatchRow("ROOM01", 0, match), /Invalid tournament match identity/);
 assert.throws(() => fromTournamentMatchRow({ ...row, n: 5 }), /failed validation/);
-assert.throws(() => fromTournamentMatchRow({ ...row, data: "not-json" }));
+assert.throws(() => fromTournamentMatchRow({ ...row, code: "" }), /invalid identity/);
+assert.throws(() => fromTournamentMatchRow({ ...row, season: 0 }), /invalid identity/);
+assert.throws(() => fromTournamentMatchRow({ ...row, data: "not-json" }), /invalid JSON/);
+assert.throws(() => fromTournamentMatchRow({ ...row, data: "[]" }), /failed validation/);
 
 let saved = null;
 let savedWithRecords = null;
