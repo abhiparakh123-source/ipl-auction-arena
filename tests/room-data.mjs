@@ -100,7 +100,8 @@ assert.deepEqual(failedJoinWrites, ["member"], "room snapshot must not advance w
 await failedJoinQueue.enqueue(async () => { failedJoinWrites.push("recovered"); }, "recovery");
 await failedJoinQueue.flush();
 assert.equal(failedJoinWrites.at(-1), "recovered", "failed strict writes must not poison later queue operations");
-\nconst writeOrder = [];
+
+const writeOrder = [];
 const queueErrors = [];
 const queue = createRoomPersistenceQueue((error, label) => queueErrors.push({ error, label }));
 let releaseFirst;
