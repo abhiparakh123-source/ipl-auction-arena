@@ -15,7 +15,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import crypto from "node:crypto";
 import type { UserRow } from "./db";
 import { createRoomPersistenceRepository, restoreRoomStorageRows, toRoomStorageRow, type RoomStorageState } from "./room-data";
-import { createTournamentMatchRepository } from "./tournament-data";
+import { createAtomicTournamentMatchWriter, createTournamentMatchRepository } from "./tournament-data";
 import { createTournamentGameRecordRepository, type TournamentGameRecord } from "./tournament-records";
 import { canModifyPlayerOwnedBy } from "./player-ownership";
 import { createPlayerRowsRepository } from "./player-data";
@@ -390,19 +390,9 @@ async function savePostgresTournamentMatch(row: { code: string; season: number; 
   fail("tournament match save", error);
 }
 
-async function savePostgresTournamentMatchWithRecords(
-  row: { code: string; season: number; n: number; data: string },
-  records: TournamentGameRecord[],
-): Promise<void> {
-  const { error } = await getClient().rpc("save_tournament_match_and_records", {
-    p_code: row.code,
-    p_season: row.season,
-    p_n: row.n,
-    p_data: row.data,
-    p_records: records,
-  });
-  fail("atomic tournament match and records save", error);
-}
+const savePostgresTournamentMatchWithRecords = createAtomicTournamentMatchWriter({
+  rpc: (name, args) => getClient().rpc(name, args),
+});
 
 /** Read one persisted simulated match result. */
 async function getPostgresTournamentMatch(code: string, season: number, n: number) {
