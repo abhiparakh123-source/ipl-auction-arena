@@ -54,14 +54,30 @@ jobs:
             'CI_ATOMIC_OK', 1, 1, '{"stage":"league","n":1}',
             '[{"code":"CI_ATOMIC_OK","season":1,"kind":"innings","value":100,"pid":"p1","team":"MI","owner":null,"label":"100 (60)","ts":123}]'::jsonb
           );
+          -- Retrying the exact same match must not duplicate its derived records.
+          SELECT public.save_tournament_match_and_records(
+            'CI_ATOMIC_OK', 1, 1, '{"stage":"league","n":1}',
+            '[{"code":"CI_ATOMIC_OK","season":1,"kind":"innings","value":100,"pid":"p1","team":"MI","owner":null,"label":"100 (60)","ts":123}]'::jsonb
+          );
           DO $do$
           BEGIN
             IF NOT EXISTS (SELECT 1 FROM public.matches WHERE code='CI_ATOMIC_OK' AND season=1 AND n=1) THEN
               RAISE EXCEPTION 'Atomic writer did not save its match snapshot';
             END IF;
-            IF NOT EXISTS (SELECT 1 FROM public.game_records WHERE code='CI_ATOMIC_OK' AND season=1 AND kind='innings') THEN
-              RAISE EXCEPTION 'Atomic writer did not save its derived game record';
+            IF (SELECT count(*) FROM public.game_records WHERE code='CI_ATOMIC_OK' AND season=1 AND kind='innings') <> 1 THEN
+              RAISE EXCEPTION 'Atomic writer did not save exactly one record after an idempotent retry';
             END IF;
+            BEGIN
+              PERFORM public.save_tournament_match_and_records(
+                'CI_ATOMIC_OK', 1, 1, '{"stage":"league","n":1,"changed":true}',
+                '[]'::jsonb
+              );
+              RAISE EXCEPTION 'Expected a changed replay of an existing match to be rejected';
+            EXCEPTION WHEN raise_exception THEN
+              IF SQLERRM NOT LIKE 'Tournament match already exists with different data' THEN
+                RAISE;
+              END IF;
+            END;
           END $do$;
           DO $do$
           BEGIN
