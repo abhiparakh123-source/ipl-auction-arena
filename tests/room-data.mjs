@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createRoomPersistenceRepository, restoreRoomStorageRows, toRoomStorageRow } from "../server/room-data.ts";
+import { createRoomPersistenceQueue, createRoomPersistenceRepository, restoreRoomStorageRows, toRoomStorageRow } from "../server/room-data.ts";
 
 const state = {
   code: "ABC234",
@@ -61,5 +61,26 @@ assert.deepEqual(operations, [
   "save:ABC234:88",
   "member:ABC234:guest-2",
 ]);
+
+const writeOrder = [];
+const queueErrors = [];
+const queue = createRoomPersistenceQueue((error, label) => queueErrors.push({ error, label }));
+let releaseFirst;
+const firstWrite = queue.enqueue(() => new Promise((resolve) => {
+  writeOrder.push("first-start");
+  releaseFirst = () => { writeOrder.push("first-end"); resolve(); };
+}), "first");
+const secondWrite = queue.enqueue(async () => { writeOrder.push("second"); }, "second");
+await Promise.resolve();
+assert.deepEqual(writeOrder, ["first-start"], "writes must be serialized");
+releaseFirst();
+await Promise.all([firstWrite, secondWrite]);
+assert.deepEqual(writeOrder, ["first-start", "first-end", "second"]);
+
+await queue.enqueue(async () => { throw new Error("temporary database outage"); }, "failed");
+await queue.enqueue(async () => { writeOrder.push("after-failure"); }, "recovery");
+await queue.flush();
+assert.deepEqual(queueErrors.map((entry) => entry.label), ["failed"]);
+assert.equal(writeOrder.at(-1), "after-failure", "a failed write must not poison later saves");
 
 console.log("Room storage serialization and recovery tests passed.");
