@@ -44,6 +44,24 @@ export function fromTournamentMatchRow<T extends TournamentMatchSnapshot>(row: T
   return match;
 }
 
+export interface TournamentMatchRpcClient {
+  rpc(name: string, args: Record<string, unknown>): Promise<{ error: unknown | null }>;
+}
+
+/** Create the atomic Supabase RPC writer without coupling its contract to a live client. */
+export function createAtomicTournamentMatchWriter(client: TournamentMatchRpcClient) {
+  return async (row: TournamentMatchRow, records: TournamentGameRecord[]): Promise<void> => {
+    const { error } = await client.rpc("save_tournament_match_and_records", {
+      p_code: row.code,
+      p_season: row.season,
+      p_n: row.n,
+      p_data: row.data,
+      p_records: records,
+    });
+    if (error) throw new Error("Atomic tournament match and records save failed", { cause: error });
+  };
+}
+
 export interface TournamentMatchOperations {
   save(row: TournamentMatchRow): Promise<void>;
   saveWithRecords?(row: TournamentMatchRow, records: TournamentGameRecord[]): Promise<void>;
