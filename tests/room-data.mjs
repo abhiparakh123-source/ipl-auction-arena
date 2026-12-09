@@ -89,7 +89,18 @@ joiningState.members.push({ userId: "later-change", online: false });
 await joinQueue.flush();
 assert.equal(joinWrites[1], "save:ABC234:3:99", "queued snapshot must be immutable after scheduling");
 
-const writeOrder = [];
+
+const failedJoinWrites = [];
+const failedJoinQueue = createRoomPersistenceQueue();
+await assert.rejects(() => persistRoomMemberJoin(failedJoinQueue, {
+  async addMember() { failedJoinWrites.push("member"); throw new Error("membership unavailable"); },
+  async save() { failedJoinWrites.push("snapshot"); },
+}, joiningState, "guest-3", 100), /membership unavailable/);
+assert.deepEqual(failedJoinWrites, ["member"], "room snapshot must not advance when membership persistence fails");
+await failedJoinQueue.enqueue(async () => { failedJoinWrites.push("recovered"); }, "recovery");
+await failedJoinQueue.flush();
+assert.equal(failedJoinWrites.at(-1), "recovered", "failed strict writes must not poison later queue operations");
+\nconst writeOrder = [];
 const queueErrors = [];
 const queue = createRoomPersistenceQueue((error, label) => queueErrors.push({ error, label }));
 let releaseFirst;
