@@ -110,7 +110,7 @@ export function loadRooms() {
 }
 
 /** Restore room-engine instances from an injected async store; startup remains SQLite until cutover. */
-export async function loadRoomsFromRepository(repository: Pick<RoomPersistenceOperations, "loadActive">) {
+export async function loadRoomsFromRepository(repository: Pick<RoomPersistenceOperations, "loadActive" | "save" | "addMember">) {
   const rows = await repository.loadActive();
   const restored = restoreRoomStorageRows<RoomState>(rows);
   let loaded = 0;
