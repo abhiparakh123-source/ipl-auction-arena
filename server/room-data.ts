@@ -117,3 +117,17 @@ export async function persistNewRoom(
   await repository.save(state, updated);
   await repository.addMember(state.code, hostId);
 }
+
+
+/** Queue a joined member relation before the matching embedded room snapshot. */
+export async function persistRoomMemberJoin(
+  queue: Pick<ReturnType<typeof createRoomPersistenceQueue>, "enqueue">,
+  repository: Pick<RoomPersistenceOperations, "save" | "addMember">,
+  state: RoomStorageState,
+  userId: string,
+  updated = Date.now(),
+): Promise<void> {
+  const snapshot = JSON.parse(JSON.stringify(state)) as RoomStorageState;
+  await queue.enqueue(() => repository.addMember(snapshot.code, userId), "membership save");
+  await queue.enqueue(() => repository.save(snapshot, updated), "snapshot save");
+}
