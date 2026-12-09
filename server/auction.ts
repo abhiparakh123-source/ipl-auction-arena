@@ -301,8 +301,8 @@ export class Room {
     this.s.members.push({ userId, username: u?.username || "Guest", teamId: null, role: "spectator", online: false, ready: false, lastSeen: Date.now() });
     if (this.persistenceRepository) {
       // The membership relation and embedded RoomState.members snapshot must both survive restart.
-      this.enqueuePersistence(() => this.persistenceRepository!.addMember(this.s.code, userId), "membership save");
-      this.persist();
+      void persistRoomMemberJoin(this.persistenceQueue, this.persistenceRepository, this.s, userId)
+        .catch((error) => console.error("Room member persistence failed for " + this.s.code, error));
     } else {
       db.prepare("INSERT OR IGNORE INTO room_members (code, user_id) VALUES (?,?)").run(this.s.code, userId);
     }
