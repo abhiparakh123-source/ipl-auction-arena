@@ -119,11 +119,15 @@ export async function createRoomFromRepository(
   };
   const room = new Room(state, repository);
   room.buildTeams();
+  room.s.members.push({
+    userId: hostId, username: host?.username || "Guest", teamId: null,
+    role: "spectator", online: false, ready: false, lastSeen: Date.now(),
+  });
   rooms.set(code, room);
-  room.join(hostId);
   audit(code, hostId, "create", { mode, settings, universe });
   room.persist(true);
   await room.flushPersistence();
+  await repository.addMember(code, hostId);
   return room;
 }
 
