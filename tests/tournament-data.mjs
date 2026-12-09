@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createTournamentMatchRepository, fromTournamentMatchRow, persistTournamentMatchWithRecords, toTournamentMatchRow } from "../server/tournament-data.ts";
+import { createAtomicTournamentMatchWriter, createTournamentMatchRepository, fromTournamentMatchRow, persistTournamentMatchWithRecords, toTournamentMatchRow } from "../server/tournament-data.ts";
 
 const match = {
   stage: "league", n: 4, winner: "MI", margin: "12 runs",
@@ -21,6 +21,21 @@ assert.throws(() => fromTournamentMatchRow({ ...row, code: "" }), /invalid ident
 assert.throws(() => fromTournamentMatchRow({ ...row, season: 0 }), /invalid identity/);
 assert.throws(() => fromTournamentMatchRow({ ...row, data: "not-json" }), /invalid JSON/);
 assert.throws(() => fromTournamentMatchRow({ ...row, data: "[]" }), /failed validation/);
+
+let rpcCall = null;
+const atomicWriter = createAtomicTournamentMatchWriter({
+  async rpc(name, args) { rpcCall = { name, args }; return { error: null }; },
+});
+await atomicWriter(row, []);
+assert.equal(rpcCall.name, "save_tournament_match_and_records");
+assert.deepEqual(rpcCall.args, {
+  p_code: row.code, p_season: row.season, p_n: row.n,
+  p_data: row.data, p_records: [],
+});
+const failedAtomicWriter = createAtomicTournamentMatchWriter({
+  async rpc() { return { error: "permission denied" }; },
+});
+await assert.rejects(() => failedAtomicWriter(row, []), /permission denied/);
 
 let saved = null;
 let savedWithRecords = null;
