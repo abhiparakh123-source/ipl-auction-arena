@@ -61,7 +61,11 @@ export function createTournamentMatchRepository(operations: TournamentMatchOpera
     },
     get: async <T extends TournamentMatchSnapshot>(code: string, season: number, n: number): Promise<T | null> => {
       const row = await operations.get(code, season, n);
-      return row ? fromTournamentMatchRow<T>(row) : null;
+      if (!row) return null;
+      if (row.code !== code || row.season !== season || row.n !== n) {
+        throw new Error("Tournament repository returned a row for a different match identity");
+      }
+      return fromTournamentMatchRow<T>(row);
     },
   };
 }
