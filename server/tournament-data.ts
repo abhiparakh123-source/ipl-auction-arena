@@ -26,8 +26,19 @@ export function toTournamentMatchRow(
 }
 
 export function fromTournamentMatchRow<T extends TournamentMatchSnapshot>(row: TournamentMatchRow): T {
-  const match = JSON.parse(row.data) as T;
-  if (!match || typeof match !== "object" || match.n !== row.n || typeof match.stage !== "string") {
+  if (!row || typeof row.code !== "string" || !row.code ||
+      !Number.isInteger(row.season) || row.season < 1 ||
+      !Number.isInteger(row.n) || row.n < 1 || typeof row.data !== "string") {
+    throw new Error("Persisted tournament match row has an invalid identity");
+  }
+  let match: T;
+  try {
+    match = JSON.parse(row.data) as T;
+  } catch {
+    throw new Error("Persisted tournament match contains invalid JSON");
+  }
+  if (!match || typeof match !== "object" || Array.isArray(match) ||
+      match.n !== row.n || typeof match.stage !== "string" || !match.stage) {
     throw new Error("Persisted tournament match failed validation");
   }
   return match;
