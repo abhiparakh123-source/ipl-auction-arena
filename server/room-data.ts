@@ -105,3 +105,15 @@ export function createRoomPersistenceQueue(
     },
   };
 }
+
+
+/** Persist a new room before its membership row, preserving the room_members foreign key. */
+export async function persistNewRoom(
+  repository: Pick<RoomPersistenceOperations, "save" | "addMember">,
+  state: RoomStorageState,
+  hostId: string,
+  updated = Date.now(),
+): Promise<void> {
+  await repository.save(state, updated);
+  await repository.addMember(state.code, hostId);
+}
