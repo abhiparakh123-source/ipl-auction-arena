@@ -13,6 +13,7 @@ import { MODE_BY_ID } from "@shared/game";
 import Lobby from "./Lobby";
 import Retention from "./Retention";
 import AuctionStage from "./AuctionStage";
+import DraftStage from "./DraftStage";
 import Squads from "./Squads";
 import Tactics from "./Tactics";
 import SeasonView from "./SeasonView";
@@ -59,7 +60,8 @@ function TopBar() {
 
 function RoomBody() {
   const { st, conn } = useRoom();
-  const main = st.status === "lobby" ? "lobby" : st.status === "retention" ? "retention" : st.status === "auction" ? "arena" : "season";
+  const isDraftMode = st.mode === "snake" || st.mode === "snake_reverse" || st.mode === "random_draft";
+  const main = st.status === "lobby" ? "lobby" : st.status === "retention" ? "retention" : st.status === "draft" || (isDraftMode && st.status === "post") ? "draft" : st.status === "auction" ? "arena" : "season";
   const [tab, setTab] = useState(main);
   useEffect(() => { setTab(main); window.scrollTo({ top: 0 }); }, [main]);
   useEffect(() => conn.onEvent((ev) => {
@@ -74,6 +76,7 @@ function RoomBody() {
   const tabs: [string, string][] = [
     ...(st.status === "lobby" ? [["lobby", "Lobby"]] as [string, string][] : []),
     ...(st.status === "retention" ? [["retention", "Retention"]] as [string, string][] : []),
+    ...(st.status === "draft" || (isDraftMode && st.status === "post") ? [["draft", "Draft"]] as [string, string][] : []),
     ...(st.status === "auction" ? [["arena", "Arena"]] as [string, string][] : []),
     ...(st.status !== "lobby" && st.status !== "auction" && st.status !== "retention" ? [["season", "Season"]] as [string, string][] : []),
     ["squads", "Command Centre"], ["tactics", "Tactics"], ["market", "Trades"], ["whatif", "What-If Lab"], ["news", "Newsroom"], ["audit", "Audit"],
@@ -88,6 +91,7 @@ function RoomBody() {
       <div className="mt-4">
         <TabsContent value="lobby"><Lobby /></TabsContent>
         <TabsContent value="retention"><Retention /></TabsContent>
+        <TabsContent value="draft"><DraftStage /></TabsContent>
         <TabsContent value="arena"><AuctionStage /></TabsContent>
         <TabsContent value="season"><SeasonView /></TabsContent>
         <TabsContent value="squads"><Squads /></TabsContent>

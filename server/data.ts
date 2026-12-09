@@ -1,6 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { db } from "./db";
+import { sampleShuffled, shufflePlayers } from "./shuffle";
+import { applyIplCareerRating } from "./ipl-career-rating";
+import { loadPlayerCatalogue, mergePlayerRows, type PlayerDataRow, type PlayerRowsRepository } from "./player-data";
 import type { PlayerSummary, RoomSettings, Role, IntlFormat } from "@shared/game";
 
 const dataDir = fs.existsSync(path.resolve(process.cwd(), "server/data")) ? path.resolve(process.cwd(), "server/data") : path.resolve(process.cwd(), "data");
@@ -11,7 +14,7 @@ export const BASELINE = JSON.parse(fs.readFileSync(path.join(dataDir, "baseline.
 
 export type FullPlayer = any;
 const BASE: Record<string, FullPlayer> = {};
-for (const p of raw.players) BASE[p.id] = p;
+for (const p of raw.players) BASE[p.id] = applyIplCareerRating(p);
 
 // ---------- International (T20I / ODI / Test) data: Cricsheet ball-by-ball, full members ----------
 const intlRaw = JSON.parse(fs.readFileSync(path.join(dataDir, "intl.json"), "utf8"));
@@ -59,24 +62,26 @@ let PLAYERS: Record<string, FullPlayer> = {};
 let SUMMARY: PlayerSummary[] = [];
 let SUMMARY_BY_ID: Record<string, PlayerSummary> = {};
 
-function deepMerge(a: any, b: any) {
-  const out = { ...a };
-  for (const k of Object.keys(b || {})) {
-    if (b[k] && typeof b[k] === "object" && !Array.isArray(b[k]) && a[k] && typeof a[k] === "object") out[k] = deepMerge(a[k], b[k]);
-    else out[k] = b[k];
-  }
-  return out;
-}
 
 export function rebuild() {
-  PLAYERS = {};
-  for (const id of Object.keys(BASE)) PLAYERS[id] = BASE[id];
-  const overrides = db.prepare("SELECT pid, data FROM player_overrides").all() as { pid: string; data: string }[];
-  const customs = db.prepare("SELECT pid, data FROM custom_players").all() as { pid: string; data: string }[];
-  for (const c of customs) PLAYERS[c.pid] = { ...JSON.parse(c.data), id: c.pid, custom: true };
-  for (const o of overrides) if (PLAYERS[o.pid]) PLAYERS[o.pid] = { ...deepMerge(PLAYERS[o.pid], JSON.parse(o.data)), edited: true };
+  const overrides = db.prepare("SELECT pid, data FROM player_overrides").all() as PlayerDataRow[];
+  const customs = db.prepare("SELECT pid, data FROM custom_players").all() as PlayerDataRow[];
+  PLAYERS = mergePlayerRows(BASE, overrides, customs);
   SUMMARY = Object.values(PLAYERS).map(summarize);
   SUMMARY_BY_ID = Object.fromEntries(SUMMARY.map((s) => [s.id, s]));
+}
+
+/**
+ * Async counterpart for durable repositories. Startup must await this before
+ * accepting requests when PostgreSQL becomes the active player-data store.
+ * The existing synchronous SQLite rebuild remains the runtime default until
+ * the wider route/WebSocket migration is complete.
+ */
+export async function rebuildFromRepository(repository: PlayerRowsRepository): Promise<void> {
+  const catalogue = await loadPlayerCatalogue(BASE, repository, summarize);
+  PLAYERS = catalogue.players;
+  SUMMARY = catalogue.summaries;
+  SUMMARY_BY_ID = catalogue.summariesById;
 }
 
 export function summarize(p: FullPlayer): PlayerSummary {
@@ -186,13 +191,13 @@ export function buildPool(s: RoomSettings): { pid: string; base: number; set: st
       break;
     }
     case "custom": list = (s.customPool || []).map((id) => SUMMARY_BY_ID[id]).filter(Boolean); break;
-    case "quick": list = S.filter((x) => isActive(PLAYERS[x.id]) && !x.ratings.limited).sort(byRating).slice(0, 140).sort(() => Math.random() - 0.5).slice(0, s.poolSize || 60); break;
+    case "quick": list = sampleShuffled(S.filter((x) => isActive(PLAYERS[x.id]) && !x.ratings.limited).sort(byRating).slice(0, 140), s.poolSize || 60); break;
     default: list = S.filter((x) => isActive(PLAYERS[x.id]));
   }
   if (s.pool === "legends") {
     list = list.map((x) => ({ ...x, ratings: { ...x.ratings, ...eraRating(PLAYERS[x.id], s.era) } }));
   }
-  list.sort(byRating);
+  if (s.pool !== "quick") list.sort(byRating);
   if (s.poolSize && !["marquee", "quick"].includes(s.pool)) list = list.slice(0, s.poolSize);
   const baseFor = (x: PlayerSummary) => {
     if (s.mode === "marquee") return 2;

@@ -11,6 +11,7 @@ import { getMatch, makeSeason, playNext, hash } from "./tournament";
 import { simulateMatch, quickPredict, clearSimCache, type Lineup } from "./sim";
 import { FRANCHISES, FRANCHISE_BY_ID, MODES, RULESETS, AI_PERSONALITIES, COMMENTARY_STYLES, PITCHES, ageOn, round2, type PlayerSummary } from "@shared/game";
 import { teamRating, bestXI, captainPick, needs, auctionGrade, ownerProfile, fairValue, composition, potential, type TeamLike } from "@shared/analytics";
+import { canModifyPlayerOwnedBy } from "./player-ownership";
 
 type AuthedReq = Request & { user?: UserRow };
 
@@ -166,7 +167,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     try {
       const patch = validateEdit(req.body || {});
       const prev = db.prepare("SELECT data, by FROM player_overrides WHERE pid=?").get((req.params.id as string)) as any;
-      if (prev && prev.by && prev.by !== u.id) return res.status(403).json({ message: "Another user has already edited this player. Only they can change or revert those edits." });
+      if (!canModifyPlayerOwnedBy(prev?.by, u.id)) return res.status(403).json({ message: "Another user has already edited this player. Only they can change or revert those edits." });
       const merged = { ...(prev ? JSON.parse(prev.data) : {}), ...patch };
       db.prepare("INSERT OR REPLACE INTO player_overrides (pid, data, updated, by) VALUES (?,?,?,?)").run((req.params.id as string), JSON.stringify(merged), Date.now(), u.id);
       audit("players", u.id, "edit_player", { pid: (req.params.id as string), patch: { ...patch, customPhoto: patch.customPhoto ? "(photo)" : patch.customPhoto } });
@@ -177,7 +178,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   app.delete("/api/players/:id/edits", (req: AuthedReq, res) => {
     const u = need(req, res); if (!u) return;
     const prev = db.prepare("SELECT by FROM player_overrides WHERE pid=?").get((req.params.id as string)) as any;
-    if (prev && prev.by && prev.by !== u.id) return res.status(403).json({ message: "Only the user who made these edits can revert them" });
+    if (!canModifyPlayerOwnedBy(prev?.by, u.id)) return res.status(403).json({ message: "Only the user who made these edits can revert them" });
     db.prepare("DELETE FROM player_overrides WHERE pid=?").run((req.params.id as string));
     audit("players", u.id, "revert_player", { pid: (req.params.id as string) });
     rebuild(); res.json(getSummary((req.params.id as string)));
@@ -211,7 +212,10 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
           // matched an existing real player: only allow editable fields as override, never stats
           const patch = validateEdit({ ...r, name: undefined, capped: r.capped != null ? bool(r.capped) : undefined, overseas: r.overseas != null ? bool(r.overseas) : undefined, basePrice: r.basePrice ? Number(r.basePrice) : undefined });
           if (Object.keys(patch).length) {
-            const prev = db.prepare("SELECT data FROM player_overrides WHERE pid=?").get(dup.id) as any;
+            const prev = db.prepare("SELECT data, by FROM player_overrides WHERE pid=?").get(dup.id) as any;
+            if (!canModifyPlayerOwnedBy(prev?.by, u.id)) {
+              throw new Error(`cannot update ${dup.name}: its existing edits belong to another user`);
+            }
             db.prepare("INSERT OR REPLACE INTO player_overrides (pid, data, updated, by) VALUES (?,?,?,?)").run(dup.id, JSON.stringify({ ...(prev ? JSON.parse(prev.data) : {}), ...patch }), Date.now(), u.id);
             report.updated++;
           } else report.duplicates.push(`${name} (matches ${dup.name})`);
@@ -241,7 +245,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   app.delete("/api/players/:id", (req: AuthedReq, res) => {
     const u = need(req, res); if (!u) return;
     const own = db.prepare("SELECT by FROM custom_players WHERE pid=?").get((req.params.id as string)) as any;
-    if (own && own.by && own.by !== u.id) return res.status(403).json({ message: "Only the user who imported this player can delete them" });
+    if (!canModifyPlayerOwnedBy(own?.by, u.id)) return res.status(403).json({ message: "Only the user who imported this player can delete them" });
     const r = db.prepare("DELETE FROM custom_players WHERE pid=?").run((req.params.id as string));
     if (!r.changes) return res.status(400).json({ message: "Only imported custom players can be deleted" });
     rebuild(); res.json({ ok: true });

@@ -65,7 +65,7 @@ export default function Modes() {
   const F = FORMATS[fmt];
   return (
     <div>
-      <PageHeader eyebrow="Game modes" title="Four formats, twenty-two modes" sub="Pick a format first. IPL has ten franchise modes; T20 Internationals, ODIs and Tests each have four nation-based modes with their own player ratings, rules and match engine. All formats share the same accounts, rooms and authoritative server." />
+      <PageHeader eyebrow="Game modes" title={`Four formats, ${MODES.length} modes`} sub={`Pick a format first. IPL has ${MODES.filter((m) => m.format === "ipl").length} franchise modes; T20 Internationals, ODIs and Tests each have four nation-based modes with their own player ratings, rules and match engine. All formats share the same accounts, rooms and authoritative server.`} />
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5" role="tablist" aria-label="Cricket format">
         {FORMAT_LIST.map((f) => {
           const d = FORMATS[f]; const on = f === fmt; const n = MODES.filter((m) => m.format === f).length;

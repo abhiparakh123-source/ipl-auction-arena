@@ -3,6 +3,9 @@ import { db } from "./db";
 import { simulateMatch, stripCommentary, type Lineup, type MatchResult } from "./sim";
 import { getSummary } from "./data";
 import { ageOn, FRANCHISE_BY_ID, FORMATS, type Pitch, type Format } from "@shared/game";
+import { buildTournamentGameRecords } from "./tournament-records";
+import { withTournamentStateRollback, withTournamentStateRollbackAsync } from "./tournament-rollback";
+import { persistTournamentMatchWithRecords, createTournamentMatchRepository } from "./tournament-data";
 
 db.exec(`CREATE TABLE IF NOT EXISTS matches (code TEXT NOT NULL, season INTEGER NOT NULL, n INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY(code, season, n));
 CREATE TABLE IF NOT EXISTS game_records (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT, season INTEGER, kind TEXT, value REAL, pid TEXT, team TEXT, owner TEXT, label TEXT, ts INTEGER);`);
@@ -127,6 +130,51 @@ function progressPlayoffs(s: Season) {
 
 export type LineupFor = (team: string) => Lineup;
 
+/**
+ * Async tournament execution path for durable stores. It keeps the existing
+ * synchronous SQLite path intact until application startup and route callers
+ * are migrated to await this repository-backed method.
+ */
+export async function playNextWithRepository(
+  code: string,
+  seasonNo: number,
+  s: Season,
+  lineupFor: LineupFor,
+  repository: ReturnType<typeof createTournamentMatchRepository>,
+  style: any = "pro",
+): Promise<{ fixture: Fixture; match: MatchResult } | null> {
+  if (s.status === "complete") return null;
+  const f = s.fixtures.find((x) => !x.result);
+  if (!f) {
+    if (s.status === "league") { addPlayoffs(s); return playNextWithRepository(code, seasonNo, s, lineupFor, repository, style); }
+    progressPlayoffs(s);
+    if ((s.status as string) === "complete") return null;
+    return playNextWithRepository(code, seasonNo, s, lineupFor, repository, style);
+  }
+  const seed = hash(`${code}:${seasonNo}:${f.n}`);
+  const m = simulateMatch(lineupFor(f.home), lineupFor(f.away), { venue: f.venue, pitch: s.pitch, seed, style, format: fmtOf(s) });
+  if (f.stage !== "league" && !m.winner) {
+    m.winner = f.home;
+    m.margin = `${m.margin}. ${f.home} advance as the higher-placed side`;
+  }
+  await withTournamentStateRollbackAsync(s, async () => {
+    applyResult(s, f, m);
+    await persistTournamentMatchWithRecords(
+      repository,
+      code,
+      seasonNo,
+      { ...m, stage: f.stage, n: f.n },
+      fmtOf(s),
+    );
+  });
+  s.nextMatch = f.n + 1;
+  if (!s.fixtures.some((x) => !x.result)) {
+    if (s.status === "league") addPlayoffs(s);
+    else progressPlayoffs(s);
+  }
+  return { fixture: f, match: stripCommentary(m) };
+}
+
 export function playNext(code: string, seasonNo: number, s: Season, lineupFor: LineupFor, style: any = "pro"): { fixture: Fixture; match: MatchResult } | null {
   if (s.status === "complete") return null;
   const f = s.fixtures.find((x) => !x.result);
@@ -142,9 +190,17 @@ export function playNext(code: string, seasonNo: number, s: Season, lineupFor: L
     // Drawn/tied knockout: the higher-placed side (listed first) advances, as in a drawn Test final.
     m.winner = f.home; m.margin = `${m.margin}. ${f.home} advance as the higher-placed side`;
   }
-  applyResult(s, f, m);
-  db.prepare("INSERT OR REPLACE INTO matches (code, season, n, data) VALUES (?,?,?,?)").run(code, seasonNo, f.n, JSON.stringify({ ...m, stage: f.stage, n: f.n }));
-  records(code, seasonNo, m, fmtOf(s));
+  // Roll back in-memory season mutations if the atomic database write fails.
+  withTournamentStateRollback(s, () => {
+    applyResult(s, f, m);
+    // Keep the match snapshot and its season-record rows consistent.
+    const persistMatchAndRecords = db.transaction(() => {
+      db.prepare("INSERT OR REPLACE INTO matches (code, season, n, data) VALUES (?,?,?,?)")
+        .run(code, seasonNo, f.n, JSON.stringify({ ...m, stage: f.stage, n: f.n }));
+      records(code, seasonNo, m, fmtOf(s));
+    });
+    persistMatchAndRecords();
+  });
   s.nextMatch = f.n + 1;
   if (!s.fixtures.some((x) => !x.result)) {
     if (s.status === "league") addPlayoffs(s);
@@ -159,14 +215,15 @@ export function getMatch(code: string, season: number, n: number) {
 }
 
 function records(code: string, season: number, m: MatchResult, fmt: Format = "ipl") {
-  const ins = db.prepare("INSERT INTO game_records (code, season, kind, value, pid, team, label, ts) VALUES (?,?,?,?,?,?,?,?)");
-  const now = Date.now();
-  const T = fmt === "test" ? { tot: 550, inn: 180, w: 6 } : fmt === "odi" ? { tot: 350, inn: 130, w: 5 } : { tot: 220, inn: 90, w: 4 };
-  for (const inn of m.innings) {
-    if (inn.runs >= T.tot) ins.run(code, season, "team_total", inn.runs, null, inn.team, `${inn.team} ${inn.runs}/${inn.wkts}`, now);
-    for (const b of inn.batting) if (b.runs >= T.inn) ins.run(code, season, "innings", b.runs, b.pid, inn.team, `${b.runs}${b.out === "not out" ? "*" : ""} (${b.balls})`, now);
-    for (const w of inn.bowling) if (w.wkts >= T.w) ins.run(code, season, "bowling", w.wkts * 1000 - w.runs, w.pid, inn.bowlingTeam, `${w.wkts}/${w.runs}`, now);
-  }
+  const rows = buildTournamentGameRecords(code, season, m, fmt, Date.now());
+  if (!rows.length) return;
+  const insert = db.prepare("INSERT INTO game_records (code, season, kind, value, pid, team, owner, label, ts) VALUES (?,?,?,?,?,?,?,?,?)");
+  const saveMany = db.transaction((items: typeof rows) => {
+    for (const row of items) {
+      insert.run(row.code, row.season, row.kind, row.value, row.pid, row.team, row.owner, row.label, row.ts);
+    }
+  });
+  saveMany(rows);
 }
 
 export function hash(s: string) {

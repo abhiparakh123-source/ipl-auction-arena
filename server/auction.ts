@@ -1,6 +1,9 @@
 // Authoritative multiplayer room engine. All bids, purses, ownership, timers, results live here.
 import type { WebSocket } from "ws";
 import { db, audit, uid, getUser, grantAchievement, addXp } from "./db";
+import { shufflePlayers } from "./shuffle";
+import { createRoomPersistenceQueue, persistNewRoom, persistRoomMemberJoin, restoreRoomStorageRows, type RoomPersistenceOperations } from "./room-data";
+import { buildDraftOrder } from './draft';
 import { buildPool, getSummary, getPlayer, mini2026Retained, MINI_2026_PURSE, eraRating, allSummaries, intlOverride } from "./data";
 import {
   FRANCHISES, FRANCHISE_BY_ID, MODE_BY_ID, defaultSettings, nextBid, round2, fmtCr, AI_PERSONALITIES, ageOn,
@@ -10,7 +13,7 @@ import { purchaseBlock, fairValue, needs, slotKey, auctionGrade, bestXI, teamRat
 import { makeSeason, playNext, predictTournament, type Season } from "./tournament";
 import type { Lineup } from "./sim";
 
-export interface SquadItem { pid: string; price: number; how: "auction" | "rtm" | "retained" | "trade" | "fill" | "squad2026"; season: number; fee?: number }
+export interface SquadItem { pid: string; price: number; how: "auction" | "rtm" | "retained" | "trade" | "fill" | "squad2026" | "draft"; season: number; fee?: number }
 export interface TeamLineup { xi: string[]; bowling: string[]; captain?: string; vice?: string; keeper?: string; impact?: { in: string; out: string } | null; bench?: string[]; alt?: string[][]; fielding?: Record<string, { x: number; y: number }> }
 export interface TeamState {
   id: string; name: string; short: string; primary: string; secondary: string; ownerId: string | null; ai: Personality | null;
@@ -29,14 +32,15 @@ export interface Sale { n: number; pid: string; team: string; price: number; fee
 export interface Trade { id: string; from: string; to: string; give: string[]; get: string[]; cash: number; status: "pending" | "accepted" | "rejected" | "cancelled"; ts: number; note?: string }
 export interface News { ts: number; text: string; kind: string; team?: string; pid?: string }
 export interface RoomState {
-  code: string; name: string; hostId: string; mode: ModeId; settings: RoomSettings; status: "lobby" | "retention" | "auction" | "post" | "season" | "complete";
+  code: string; name: string; hostId: string; mode: ModeId; settings: RoomSettings; status: "lobby" | "retention" | "draft" | "auction" | "post" | "season" | "complete";
   createdAt: number; teams: TeamState[]; members: Member[]; pool: PoolItem[]; lot: Lot | null; lotSeq: number; paused: boolean;
   sales: Sale[]; bidLog: { team: string; pid: string; amount: number; lot: number; ts: number }[]; news: News[]; chat: { userId: string; name: string; text: string; ts: number }[];
   round: number; seasonNo: number; season: Season | null; history: any[]; trades: Trade[]; universe: "auction" | "real2026"; ratingOverrides: Record<string, any>;
-  version: number; endedAt?: number; grades?: Record<string, any>; retentionMax?: number;
+  version: number; endedAt?: number; grades?: Record<string, any>; retentionMax?: number; draftOrder?: string[]; draftTurn?: number;
 }
 
 const rooms = new Map<string, Room>();
+
 export const getRoom = (code: string) => rooms.get(code.toUpperCase());
 
 function clamp(n: any, a: number, b: number, d: number) { const x = Number(n); return isNaN(x) ? d : Math.max(a, Math.min(b, x)); }
@@ -91,6 +95,41 @@ export function createRoom(hostId: string, mode: ModeId, patch: Partial<RoomSett
   return r;
 }
 
+/** Create and durably save a room using an async repository (for the PostgreSQL cutover). */
+export async function createRoomFromRepository(
+  repository: Pick<RoomPersistenceOperations, "exists" | "save" | "addMember">,
+  hostId: string,
+  mode: ModeId,
+  patch: Partial<RoomSettings> = {},
+  name?: string,
+  universe: "auction" | "real2026" = "auction",
+): Promise<Room> {
+  let code = "";
+  do {
+    code = Array.from({ length: 6 }, () => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[Math.floor(Math.random() * 32)]).join("");
+  } while (rooms.has(code) || await repository.exists(code));
+  const settings = sanitizeSettings(mode, patch);
+  const host = getUser(hostId);
+  const state: RoomState = {
+    code,
+    name: (name || `${host?.username || "Host"}'s ${universe === "real2026" ? "IPL 2026 Season" : MODE_BY_ID[mode].name}`).slice(0, 60),
+    hostId, mode, settings, status: "lobby", createdAt: Date.now(),
+    teams: [], members: [], pool: [], lot: null, lotSeq: 0, paused: false, sales: [], bidLog: [], news: [], chat: [],
+    round: 1, seasonNo: 1, season: null, history: [], trades: [], universe, ratingOverrides: {}, version: 1,
+  };
+  const room = new Room(state, repository);
+  room.buildTeams();
+  room.s.members.push({
+    userId: hostId, username: host?.username || "Guest", teamId: null,
+    role: "spectator", online: false, ready: false, lastSeen: Date.now(),
+  });
+  // Do not publish the room in memory until both durable rows have been written.
+  await persistNewRoom(repository, room.s, hostId);
+  rooms.set(code, room);
+  audit(code, hostId, "create", { mode, settings, universe });
+  return room;
+}
+
 export function loadRooms() {
   const rows = db.prepare("SELECT code, state FROM rooms WHERE status != 'archived'").all() as { code: string; state: string }[];
   for (const row of rows) {
@@ -103,6 +142,27 @@ export function loadRooms() {
     } catch (e) { console.error("room load failed", row.code, e); }
   }
   return rooms.size;
+}
+
+/** Restore room-engine instances from an injected async store; startup remains SQLite until cutover. */
+export async function loadRoomsFromRepository(repository: Pick<RoomPersistenceOperations, "loadActive" | "save" | "addMember">) {
+  const rows = await repository.loadActive();
+  const restored = restoreRoomStorageRows<RoomState>(rows);
+  let loaded = 0;
+  for (const state of restored.rooms) {
+    try {
+      const room = new Room(state, repository);
+      rooms.set(state.code, room);
+      room.recover();
+      loaded++;
+    } catch (error) {
+      restored.errors.push({
+        code: state.code,
+        message: error instanceof Error ? error.message : "Room engine recovery failed",
+      });
+    }
+  }
+  return { loaded, errors: restored.errors, total: rooms.size };
 }
 export function listPublicRooms() {
   return [...rooms.values()].filter((r) => r.s.settings.isPublic && r.s.status !== "complete").map((r) => r.summary());
@@ -125,7 +185,24 @@ export class Room {
   hostAwayTimer: NodeJS.Timeout | null = null;
   updated = Date.now();
 
-  constructor(s: RoomState) { this.s = s; }
+  private readonly persistenceRepository?: Pick<RoomPersistenceOperations, "save" | "addMember">;
+  private readonly persistenceQueue = createRoomPersistenceQueue((error, label) => {
+    console.error("Room " + label + " failed for " + this.s.code, error);
+  });
+
+  constructor(s: RoomState, persistenceRepository?: Pick<RoomPersistenceOperations, "save" | "addMember">) {
+    this.s = s;
+    this.persistenceRepository = persistenceRepository;
+  }
+
+  private enqueuePersistence(operation: () => Promise<void>, label: string) {
+    void this.persistenceQueue.enqueue(operation, label);
+  }
+
+  /** Wait until all queued durable writes for this room have settled. */
+  async flushPersistence(): Promise<void> {
+    await this.persistenceQueue.flush();
+  }
 
   // ---------- helpers ----------
   get rules() { const s = this.s.settings; return { squadMin: s.squadMin, squadMax: s.squadMax, overseasMax: s.overseasMax, purse: s.purse, reserveRule: s.reserveRule }; }
@@ -179,6 +256,13 @@ export class Room {
   persist(sync = false) {
     void sync;
     const s = this.s;
+    if (this.persistenceRepository) {
+      // Capture an immutable snapshot now; serialize writes so older saves cannot overtake newer ones.
+      const snapshot = JSON.parse(JSON.stringify(s)) as RoomState;
+      const updated = Date.now();
+      this.enqueuePersistence(() => this.persistenceRepository!.save(snapshot, updated), "snapshot save");
+      return;
+    }
     db.prepare("INSERT OR REPLACE INTO rooms (code, state, updated, host_id, mode, public, status, name) VALUES (?,?,?,?,?,?,?,?)").run(s.code, JSON.stringify(s), Date.now(), s.hostId, s.mode, s.settings.isPublic ? 1 : 0, s.status, s.name);
   }
 
@@ -215,7 +299,13 @@ export class Room {
     if (this.s.members.some((m) => m.userId === userId)) return;
     const u = getUser(userId);
     this.s.members.push({ userId, username: u?.username || "Guest", teamId: null, role: "spectator", online: false, ready: false, lastSeen: Date.now() });
-    db.prepare("INSERT OR IGNORE INTO room_members (code, user_id) VALUES (?,?)").run(this.s.code, userId);
+    if (this.persistenceRepository) {
+      // The membership relation and embedded RoomState.members snapshot must both survive restart.
+      void persistRoomMemberJoin(this.persistenceQueue, this.persistenceRepository, this.s, userId)
+        .catch((error) => console.error("Room member persistence failed for " + this.s.code, error));
+    } else {
+      db.prepare("INSERT OR IGNORE INTO room_members (code, user_id) VALUES (?,?)").run(this.s.code, userId);
+    }
   }
   broadcast() { for (const uidd of this.sockets.keys()) this.sendTo(uidd); }
   sendTo(userId: string) {
@@ -261,7 +351,7 @@ export class Room {
       members: s.members, teams, lot, pool, lotSeq: s.lotSeq, paused: s.paused, sales, bidLog: blind ? s.bidLog.filter((b) => b.team === myTeam).slice(-60) : s.bidLog.slice(-60),
       news: s.news.slice(0, 40), chat: s.chat.slice(-40), round: s.round, seasonNo: s.seasonNo, season: s.season, history: s.history, trades: s.trades.filter((t) => t.from === myTeam || t.to === myTeam || t.status !== "pending").slice(-40),
       universe: s.universe, ratingOverrides: s.ratingOverrides, me: { userId, teamId: myTeam, role: me?.role || "spectator", isHost: s.hostId === userId }, grades: s.grades || null, endedAt: s.endedAt || null,
-      blindHidden: blind, retentionMax: s.retentionMax ?? null,
+      blindHidden: blind, retentionMax: s.retentionMax ?? null, draftOrder: s.draftOrder || [], draftTurn: s.draftTurn || 0,
     };
   }
 
@@ -374,6 +464,7 @@ export class Room {
     // Respect each franchise AI selection; null explicitly means no AI.
     audit(s.code, userId, "start", { teams: s.teams.map((t) => [t.id, t.ownerId || "ai:" + t.ai]) });
     if (s.universe === "real2026") return this.startReal2026();
+    if (s.mode === "snake" || s.mode === "snake_reverse" || s.mode === "random_draft") return this.beginDraft();
     // legends: era-specific ratings
     if (s.mode === "legends" || (s.settings.format && s.settings.format !== "ipl")) {
       s.ratingOverrides = {};
@@ -502,12 +593,73 @@ export class Room {
     this.beginAuction();
   }
 
+  // ---------- snake draft ----------
+  beginDraft() {
+    const s = this.s;
+    const ownedIds = new Set(s.teams.flatMap((t) => t.squad.map((x) => x.pid)));
+    const pool = shufflePlayers(buildPool(s.settings).filter((p) => !ownedIds.has(p.pid)));
+    s.pool = pool.map((p) => ({ ...p, status: "pending" as const, round: 1 }));
+    s.draftOrder = buildDraftOrder(
+      s.teams.map((t) => t.id),
+      s.settings.squadMax,
+      s.mode as "snake" | "snake_reverse" | "random_draft",
+    );
+    s.draftTurn = 0;
+    s.status = "draft";
+    s.lot = null;
+    this.news(s.mode === "random_draft" ? `Random Order Draft begins: ${s.pool.length} players available. Franchise order is randomized every round.` : `Snake Draft begins: ${s.pool.length} players available. Pick order reverses each round.`, "system");
+    audit(s.code, s.hostId, "draft_start", { teams: s.teams.length, rounds: s.settings.squadMax, pool: s.pool.length });
+    this.advanceDraft();
+    this.changed();
+  }
+
+  advanceDraft() {
+    const s = this.s;
+    while (s.status === "draft" && (s.draftTurn || 0) < (s.draftOrder || []).length) {
+      const teamId = s.draftOrder![s.draftTurn!];
+      const t = this.team(teamId);
+      if (!t || t.squad.length >= s.settings.squadMax) { s.draftTurn = (s.draftTurn || 0) + 1; continue; }
+      const pending = s.pool.filter((p) => p.status === "pending");
+      if (!pending.length) break;
+      // AI-controlled and unclaimed franchises are auto-picked to keep the room moving.
+      if (t.ownerId) return;
+      const chosen = pending.sort((x, y) => (this.look(y.pid)?.ratings.overall || 0) - (this.look(x.pid)?.ratings.overall || 0))[0];
+      chosen.status = "sold";
+      t.squad.push({ pid: chosen.pid, price: 0, how: "draft", season: s.seasonNo });
+      this.news(`${t.short} auto-picks ${this.look(chosen.pid)?.name || chosen.pid}.`, "draft", { team: t.id, pid: chosen.pid });
+      s.draftTurn = (s.draftTurn || 0) + 1;
+    }
+    if ((s.draftTurn || 0) >= (s.draftOrder || []).length || s.teams.every((t) => t.squad.length >= s.settings.squadMax) || !s.pool.some((p) => p.status === "pending")) {
+      s.status = "post";
+      this.news(`${s.mode === "random_draft" ? "Random Order Draft" : "Snake Draft"} complete. Squads are ready for the season.`, "system");
+      audit(s.code, "system", "draft_complete", s.teams.map((t) => [t.id, t.squad.map((p) => p.pid)]));
+    }
+  }
+
+  on_pickPlayer(userId: string, m: any) {
+    const s = this.s;
+    if (s.status !== "draft") return { error: "The draft is not active" };
+    const teamId = s.draftOrder?.[s.draftTurn || 0];
+    const t = this.team(teamId);
+    if (!t || t.ownerId !== userId) return { error: "It is not your team's turn" };
+    if (t.squad.length >= s.settings.squadMax) return { error: "Your squad is full" };
+    const p = s.pool.find((x) => x.pid === m.pid && x.status === "pending");
+    if (!p) return { error: "That player is no longer available" };
+    p.status = "sold";
+    t.squad.push({ pid: p.pid, price: 0, how: "draft", season: s.seasonNo });
+    this.news(`${t.short} picks ${this.look(p.pid)?.name || p.pid}.`, "draft", { team: t.id, pid: p.pid });
+    s.draftTurn = (s.draftTurn || 0) + 1;
+    this.advanceDraft();
+    this.changed();
+  }
+
   // ---------- auction ----------
   beginAuction() {
     const s = this.s;
     const ownedIds = new Set(s.teams.flatMap((t) => t.squad.map((x) => x.pid)));
     const pool = buildPool(s.settings).filter((p) => !ownedIds.has(p.pid));
-    s.pool = pool.map((p) => ({ ...p, status: "pending" as const, round: 1 }));
+    // Re-shuffle the entire eligible pool on every game/season start.
+    s.pool = shufflePlayers(pool).map((p) => ({ ...p, status: "pending" as const, round: 1 }));
     if (s.mode === "legends") for (const p of s.pool) { const fp = getPlayer(p.pid); if (fp) s.ratingOverrides[p.pid] = eraRating(fp, s.settings.era); }
     if (s.settings.format && s.settings.format !== "ipl") {
       const fmt = s.settings.format;

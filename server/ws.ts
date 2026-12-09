@@ -2,21 +2,32 @@ import { WebSocketServer, type WebSocket } from "ws";
 import type { Server, IncomingMessage } from "node:http";
 import { userByToken, db, getUser } from "./db";
 import { getRoom } from "./auction";
+import { resolveWebSocketIdentity, type IdentityResolver } from "./ws-auth";
 
-export function attachWS(server: Server) {
+const sqliteIdentityResolver: IdentityResolver = async (token, visitor) => {
+  let user = userByToken(token);
+  if (!user && visitor) {
+    const v = db.prepare("SELECT user_id FROM visitors WHERE visitor=?").get(visitor) as { user_id: string } | undefined;
+    if (v) user = getUser(v.user_id);
+  }
+  return user;
+};
+
+export function attachWS(server: Server, identityResolver: IdentityResolver = sqliteIdentityResolver) {
   const wss = new WebSocketServer({ noServer: true });
   server.on("upgrade", (req, socket, head) => {
     const url = new URL(req.url || "/", "http://x");
     if (!url.pathname.endsWith("/ws")) return; // let vite HMR etc handle others
     wss.handleUpgrade(req, socket, head, (ws) => wss.emit("connection", ws, req));
   });
-  wss.on("connection", (ws: WebSocket, req: IncomingMessage) => {
-    const url = new URL(req.url || "/", "http://x");
-    let user = userByToken(url.searchParams.get("token") || undefined);
-    const visitor = req.headers["x-visitor-id"] as string | undefined;
-    if (!user && visitor) {
-      const v = db.prepare("SELECT user_id FROM visitors WHERE visitor=?").get(visitor) as { user_id: string } | undefined;
-      if (v) user = getUser(v.user_id);
+  wss.on("connection", async (ws: WebSocket, req: IncomingMessage) => {
+    let user;
+    try {
+      user = await resolveWebSocketIdentity(req, identityResolver);
+    } catch {
+      ws.send(JSON.stringify({ type: "error", error: "Authentication unavailable" }));
+      ws.close(1011, "auth unavailable");
+      return;
     }
     if (!user) { ws.send(JSON.stringify({ type: "error", error: "Not signed in" })); ws.close(4001, "auth"); return; }
     const userId = user.id;
