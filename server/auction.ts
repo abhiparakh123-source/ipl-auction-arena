@@ -2,7 +2,7 @@
 import type { WebSocket } from "ws";
 import { db, audit, uid, getUser, grantAchievement, addXp } from "./db";
 import { shufflePlayers } from "./shuffle";
-import { createRoomPersistenceQueue, persistNewRoom, restoreRoomStorageRows, type RoomPersistenceOperations } from "./room-data";
+import { createRoomPersistenceQueue, persistNewRoom, persistRoomMemberJoin, restoreRoomStorageRows, type RoomPersistenceOperations } from "./room-data";
 import { buildDraftOrder } from './draft';
 import { buildPool, getSummary, getPlayer, mini2026Retained, MINI_2026_PURSE, eraRating, allSummaries, intlOverride } from "./data";
 import {
