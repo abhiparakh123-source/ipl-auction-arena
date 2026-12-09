@@ -58,7 +58,7 @@ export function createAtomicTournamentMatchWriter(client: TournamentMatchRpcClie
       p_data: row.data,
       p_records: records,
     });
-    if (error) throw new Error("Atomic tournament match and records save failed", { cause: error });
+    if (error) throw new Error(`Atomic tournament match and records save failed: ${String(error)}`);
   };
 }
 
